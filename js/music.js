@@ -46,6 +46,11 @@ export class Tracker {
     this.last = null;
     this.side = 0;
   }
+  /** Akorda sıradaki sese geç */
+  retarget(target) {
+    this.reset(target);
+    this.inTune = false;
+  }
   add(t, midi) {
     if (midi == null) return;
     const prev = this.attempt[this.attempt.length - 1];

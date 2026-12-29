@@ -1,6 +1,7 @@
 // Bilgisayar klavyesiyle çalma. Tuşlar harfe göre değil yerine göre: Q ya da F klavye fark etmez.
 //   W E   T Y U   O P        siyah tuşlar
 //  A S D F G H J K L Ş İ     beyaz tuşlar (A = Do)
+//  Shift basılı: notalar sürer (fareyle tek tek basıp akor kurmak için)
 //  Z / X: kalın / ince seslere geç
 
 const CODES = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon', 'Quote'];
@@ -17,6 +18,7 @@ export class Keyboard {
       this.hints();
     }, () => {});
     addEventListener('keydown', (e) => {
+      if (e.key === 'Shift') return piano.sustain(true);
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;
       if (e.code === 'KeyZ' || e.code === 'KeyX') return this.move(e.code === 'KeyZ' ? -12 : 12);
       const i = CODES.indexOf(e.code);
@@ -26,9 +28,12 @@ export class Keyboard {
       this.down.set(e.code, { midi, t: performance.now() });
       piano.press(midi);
     });
-    addEventListener('keyup', (e) => this.release(e.code));
+    addEventListener('keyup', (e) => (e.key === 'Shift' ? piano.sustain(false) : this.release(e.code)));
     // Pencere değişince keyup gelmez; nota takılı kalmasın
-    addEventListener('blur', () => [...this.down.keys()].forEach((c) => this.release(c)));
+    addEventListener('blur', () => {
+      piano.sustain(false);
+      [...this.down.keys()].forEach((c) => this.release(c));
+    });
     this.hints();
   }
   release(code) {

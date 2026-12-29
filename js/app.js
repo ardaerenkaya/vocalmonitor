@@ -3,6 +3,7 @@ import { Mic, PianoSound, openAudio, preloadPiano } from './audio.js';
 import { Graph } from './graph.js';
 import { Piano } from './piano.js';
 import { Tracker, amount, hzToMidi, noteName, sideName, verdict } from './music.js';
+import { Sequence } from './sequence.js';
 import { Keyboard } from './keyboard.js';
 import { connectMidi, midiSupported } from './midi.js';
 
@@ -20,7 +21,7 @@ const setRadio = (name, value) => {
 const s = {
   role: null, code: '', peer: null, everMet: false, path: null, metAt: 0,
   listen: 'speaker', micState: null, micOn: true, camOn: false, peerCam: false,
-  target: null, listening: false, level: 0, block: '', silent: false,
+  notes: [], q: 0, seq: null, listening: false, level: 0, block: '', silent: false,
 };
 let ctx, synth, mic, link, graph, piano;
 const tracker = new Tracker();
@@ -101,7 +102,7 @@ function enter(role, code) {
   mic = new Mic(ctx, { onFrame: role === 'student' ? studentFrame : null, onTrack: sendVoice, onState: micState });
   if (role === 'teacher') {
     store.set('room', code);
-    piano = new Piano($('piano'), { onDown: (n) => teacherOn(n, 0.8), onUp: teacherOff });
+    piano = new Piano($('piano'), { onDown: (n) => teacherOn(n, 0.8), onUp: teacherOff, onLift: teacherLift });
     new Keyboard(piano);
     $('oct-down').onclick = () => piano.shift(-1);
     $('oct-up').onclick = () => piano.shift(1);
@@ -128,7 +129,7 @@ function onPeer(peer) {
       sendState();
       feed.reset();
       graph.clear();
-      tracker.reset(s.target);
+      setTarget(s.notes);
     }
   } else {
     synth.allOff();
@@ -138,7 +139,7 @@ function onPeer(peer) {
     s.level = 0;
     if (s.role === 'student') {
       noteSeq.clear();
-      lastOn = 0;
+      s.q = 0;
     } else s.micPeer = null;
   }
   $('invite').hidden = s.role !== 'teacher' || !!peer || s.everMet;
@@ -169,8 +170,9 @@ function onMessage(kind, d) {
     videos();
   } else if (s.role === 'student') {
     if (kind === 'note') studentNote(d);
+    else if (kind === 'target') d.q > s.q && setTarget(d.notes, d.q);
     else if (kind === 'state') {
-      if (d.target !== s.target) setTarget(d.target);
+      if (d.q !== s.q || String(d.notes) !== String(s.notes)) setTarget(d.notes, d.q);
       s.peerCam = d.cam;
       videos();
     }
@@ -184,18 +186,56 @@ function onMessage(kind, d) {
   }
 }
 const sendInfo = () => link?.send('info', { mic: s.micState, cam: s.camOn });
-const sendState = () => link?.send('state', { target: s.target, cam: s.camOn });
+const sendState = () => link?.send('state', { notes: s.notes, q: s.q, cam: s.camOn });
 
-function setTarget(note) {
-  s.target = note;
-  tracker.reset(note);
-  graph.setTarget(performance.now(), note);
-  piano?.setTarget(note);
+/** notes: kalından inceye; tek nota ya da akor */
+function setTarget(notes, q = s.q) {
+  s.notes = notes;
+  s.q = q;
+  s.seq = new Sequence(notes, tracker.tol);
+  piano?.setTarget(notes);
+  step();
+}
+function step() {
+  const note = s.notes[s.seq.i] ?? null;
+  tracker.retarget(note);
+  graph.setTarget(performance.now(), s.notes, s.seq.i);
   $('target').textContent = note == null ? '–' : noteName(note);
 }
+
 // --- Öğretmen: nota çalma
 let seqBase = 0;
-const down = new Set();
+const down = new Set(); // sesi süren notalar
+const pressed = new Set(); // parmağın hâlâ üstünde olduğu tuşlar
+const CHORD_MS = 130; // bu arayla basılanlar aynı anda sayılır
+const ROLL_MS = 300; // tek tek eklenip birlikte tutulanlar da akordur
+const MAX_VOICES = 6;
+let group = [];
+let groupAt = 0;
+
+/** Birlikte basılan notaları tek hedefte toplar; art arda çalınanlar ayrı hedeftir. */
+function gather(n) {
+  const now = performance.now();
+  const together = group.length && now - groupAt < CHORD_MS && group.every((m) => pressed.has(m));
+  pressed.add(n);
+  groupAt = now;
+  aim(together ? [...group, n] : [n]);
+  const all = [...pressed];
+  if (all.length > 1) {
+    setTimeout(() => {
+      if (all.every((m) => pressed.has(m)) && all.length >= pressed.size && String(sorted(all)) !== String(group)) aim(all);
+    }, ROLL_MS);
+  }
+}
+const sorted = (a) => [...new Set(a)].sort((x, y) => x - y).slice(0, MAX_VOICES);
+function aim(notes) {
+  group = sorted(notes);
+  if (group.length === 1 && String(group) === String(s.notes)) return; // aynı nota yeniden: denemeler dursun
+  setTarget(group, s.q + 1);
+  link.send('target', { notes: s.notes, q: s.q }, { twice: true });
+}
+const teacherLift = (n) => pressed.delete(n);
+
 function teacherOn(n, vel) {
   if (n < 21 || n > 108) return;
   if (ctx.state !== 'running') ctx.resume();
@@ -203,7 +243,7 @@ function teacherOn(n, vel) {
   synth.on(n, vel);
   down.add(n);
   mic.duck(true);
-  if (n !== s.target) setTarget(n);
+  gather(n);
   piano.show(n);
   piano.mark(n, true);
 }
@@ -211,22 +251,18 @@ function teacherOff(n) {
   link.send('note', { n, v: 0, q: ++seqBase }, { twice: true });
   synth.off(n);
   down.delete(n);
+  pressed.delete(n);
   if (!down.size) mic.duck(false);
   piano.mark(n, false);
 }
 
 // --- Öğrenci: nota alma. İki kanaldan gelen kopyalar ve geç kalan paketler sıra numarasıyla elenir.
 const noteSeq = new Map();
-let lastOn = 0;
 function studentNote({ n, v, q }) {
   if (q <= (noteSeq.get(n) || 0)) return;
   noteSeq.set(n, q);
   if (v > 0) {
     synth.on(n, v / 100);
-    if (q > lastOn) {
-      lastOn = q;
-      if (n !== s.target) setTarget(n);
-    }
   } else synth.off(n);
 }
 
@@ -238,12 +274,13 @@ function studentFrame({ hz, rms }) {
   s.listening = s.listen === 'speaker' && synth.audible;
   const midi = hz && !s.listening ? hzToMidi(hz) : null;
   if (midi != null) {
+    if (s.seq?.add(now, midi)) step();
     tracker.add(now, midi);
     graph.add(now, midi);
   }
   batch.p.push(midi == null ? 0 : Math.round(midi * 100));
   if (batch.p.length >= (link?.direct ? 2 : 5)) {
-    link?.send('pitch', { t: Math.round(now), h: +((512 / ctx.sampleRate) * 1000).toFixed(2), p: batch.p, r: +s.level.toFixed(4), g: s.listening ? 1 : 0 }, { fast: true });
+    link?.send('pitch', { t: Math.round(now), h: +((512 / ctx.sampleRate) * 1000).toFixed(2), p: batch.p, r: +s.level.toFixed(4), g: s.listening ? 1 : 0, x: s.notes.length > 1 ? [s.q, ...s.seq.pack()] : 0 }, { fast: true });
     batch.p = [];
   }
 }
@@ -255,7 +292,7 @@ const feed = {
     this.lastAt = 0;
     this.lastT = -Infinity;
   },
-  receive({ t, h, p, r, g }) {
+  receive({ t, h, p, r, g, x }) {
     if (t <= this.lastT) return; // sırası geçmiş paket
     this.lastT = t;
     // Saat farkı + yol gecikmesi: son 3 saniyenin en iyisi. Ağ yavaşlarsa birlikte kayar.
@@ -265,6 +302,7 @@ const feed = {
     const offset = Math.min(...this.delays.map((x) => x.d));
     s.level = r;
     s.listening = !!g;
+    if (x && x[0] === s.q && s.seq.unpack(x.slice(1))) step();
     p.forEach((c, i) => {
       if (!c) return;
       const at = (this.lastAt = Math.max(this.lastAt, t + offset - (p.length - 1 - i) * h));
@@ -290,10 +328,21 @@ function frame() {
   let sub = '';
   let side = 'none';
   let calm = true;
+  const chord = s.notes.length > 1;
   if (s.listening) word = 'Dinle…';
-  else if (r.mode === 'idle') {
+  else if (chord && s.seq.complete && r.mode !== 'live') {
+    const good = s.seq.results.filter((c) => Math.abs(c) <= tracker.tol).length;
+    word = 'Tamamlandı';
+    sub = `Tam tonda: ${good} / ${s.notes.length}`;
+    side = good === s.notes.length ? '0' : 'none';
+    calm = false;
+  } else if (chord && r.mode === 'live' && s.seq.early(r.midi)) {
+    word = `Önce ${noteName(s.notes[s.seq.i])}`;
+    sub = 'Kalından inceye, sırayla';
+  } else if (r.mode === 'idle') {
     if (s.role === 'teacher' && !s.peer) word = s.everMet ? 'Öğrenci bekleniyor' : 'Bir nota çalarak sesi deneyebilirsin';
-    else if (s.target == null) word = s.role === 'teacher' ? 'Bir nota çal' : s.peer ? 'Öğretmenin nota çalacak' : 'Sesini deneyebilirsin';
+    else if (!s.notes.length) word = s.role === 'teacher' ? 'Bir nota çal' : s.peer ? 'Öğretmenin nota çalacak' : 'Sesini deneyebilirsin';
+    else if (chord) word = s.seq.i ? `Sıradaki: ${noteName(s.notes[s.seq.i])}` : 'Kalından inceye, sırayla';
     else word = s.role === 'teacher' ? 'Öğrencinin söylemesi bekleniyor' : 'Şimdi sen söyle';
   } else if (r.side === null) {
     word = noteName(r.midi);
@@ -302,13 +351,14 @@ function frame() {
   } else {
     word = verdict(r.cents, r.side);
     sub = Math.round(r.cents) === 0 ? '0 sent' : `${amount(r.cents)} ${sideName(r.cents)}`;
-    if (r.mode === 'last') sub = `Son deneme: ${sub}`;
+    if (r.mode === 'last') sub = chord && s.seq.held ? `Sıradaki: ${noteName(s.notes[s.seq.i + 1])}` : `Son deneme: ${sub}`;
     side = String(r.side);
     calm = false;
   }
   const active = !s.listening && r.mode !== 'idle';
   put('word', word);
   put('amount', sub);
+  steps();
   put('sung', active ? noteName(r.midi) : '–');
   if (shown.side !== side) $('verdict').dataset.side = shown.side = side;
   if (shown.calm !== calm) $('word').classList.toggle('calm', (shown.calm = calm));
@@ -316,6 +366,29 @@ function frame() {
   n.opacity = active ? (r.mode === 'last' ? 0.5 : 1) : 0;
   if (active) n.left = `${50 + Math.max(-100, Math.min(100, r.cents)) / 2}%`;
   if (s.role === 'student') $('vu').style.transform = `scaleX(${Math.min(1, Math.max(0, (20 * Math.log10(s.level + 1e-6) + 60) / 50))})`;
+}
+
+// Akorun sesleri: söylenen, sıradaki, bekleyen
+function steps() {
+  const { notes, seq } = s;
+  const key = notes.length > 1 ? `${notes}|${seq.i}|${seq.results.map((c) => c === null ? '' : Math.round(c))}` : '';
+  if (shown.steps === key) return;
+  shown.steps = key;
+  $('steps').hidden = !key;
+  $('steps').replaceChildren(...(key ? notes : []).map((n, i) => {
+    const li = document.createElement('li');
+    const c = seq.results[i];
+    const ok = c !== null && Math.abs(c) <= tracker.tol;
+    li.textContent = noteName(n);
+    if (c !== null) {
+      li.dataset.side = ok ? 0 : Math.sign(c);
+      const small = document.createElement('small');
+      small.textContent = ok ? '✓' : `${Math.abs(Math.round(c))} ${sideName(c)}`;
+      li.append(' ', small);
+    }
+    if (i === seq.i && !seq.complete) li.setAttribute('aria-current', 'step');
+    return li;
+  }));
 }
 
 function status() {
@@ -405,6 +478,7 @@ async function startMidi() {
     await connectMidi({
       onDown: teacherOn,
       onUp: teacherOff,
+      onLift: teacherLift,
       onDevices: (names) => ($('midi').textContent = names.length ? `MIDI: ${names[0]}` : ''),
     });
   } catch {} // izin yoksa ekran piyanosu kullanılır

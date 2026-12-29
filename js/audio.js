@@ -44,6 +44,8 @@ export class PianoSound {
     const { buffer, offset } = this.tones.get(root);
     const src = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 2 ** ((midi - root) / 12) });
     const g = new GainNode(this.ctx, { gain: 0.12 + 0.88 * vel ** 1.4 });
+    // Akorda toplam ses patlamasın: ses sayısı arttıkça hepsi biraz kısılır
+    this.out.gain.setTargetAtTime(0.9 / (1 + 0.35 * this.voices.size), this.ctx.currentTime, 0.004);
     src.connect(g).connect(this.out);
     src.start(0, offset);
     const v = { src, g };

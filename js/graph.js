@@ -14,7 +14,7 @@ export class Graph {
     this.c = canvas;
     this.g = canvas.getContext('2d');
     this.phrases = []; // {note, pts: [{v, y, cents}]}
-    this.targets = []; // {v, note}
+    this.targets = []; // {v, notes, note}  note: akorda sırası gelen ses
     this.v = 0; // grafiğin kendi saati (ms)
     this.last = 0;
     this.until = 0; // saat bu ana kadar akar
@@ -59,10 +59,10 @@ export class Graph {
     if (!ph || ph.note !== note || v - end > PHRASE_GAP_MS) this.phrases.push((ph = { note, pts: [] }));
     ph.pts.push({ v, y: d ? note + d.cents / 100 : midi, cents: d ? d.cents : null });
   }
-  setTarget(now, note) {
+  setTarget(now, notes, i) {
     this.advance(now);
     this.until = Math.max(this.until, now + 350);
-    this.targets.push({ v: this.v, note });
+    this.targets.push({ v: this.v, notes, note: notes[i] ?? null });
   }
   clear() {
     this.phrases = [];
@@ -83,6 +83,7 @@ export class Graph {
     const right = w - (small ? 84 : 118); // sağda "ne kadar uzaktayım" oku için yer
     const X = (t) => right - ((v - t) / span) * (right - left);
     const target = this.target;
+    const notes = this.targets.at(-1)?.notes ?? [];
 
     // Görünüm: hedef ortada ve yakın plan; ses uzaktaysa genişler
     const recent = [];
@@ -90,8 +91,11 @@ export class Graph {
     let wantC = this.center;
     let wantH = 3.2;
     if (target != null) {
-      wantC = target;
-      for (const y of recent) wantH = Math.max(wantH, Math.abs(y - target) + 0.8);
+      const width = notes.at(-1) - notes[0];
+      // Akorun tamamı görünsün; çok genişse sırası gelen sese odaklan
+      wantC = width <= 14 ? (notes[0] + notes.at(-1)) / 2 : target;
+      wantH = width <= 14 ? Math.max(3.2, width / 2 + 1.3) : 5;
+      for (const y of recent) wantH = Math.max(wantH, Math.abs(y - wantC) + 0.8);
     } else if (recent.length) {
       const lo = Math.min(...recent);
       const hi = Math.max(...recent);
@@ -118,7 +122,7 @@ export class Graph {
       g.globalAlpha = 0.7;
       g.fillRect(left, Math.round(y - row / 2), w - left, 1);
       g.globalAlpha = 1;
-      if (m !== target && y > 9 && y < h - 9 && (row > 17 || !isBlack(m)) && (target == null || Math.abs(y - Y(target)) > 17)) {
+      if (!notes.includes(m) && y > 9 && y < h - 9 && (row > 17 || !isBlack(m)) && notes.every((n) => Math.abs(y - Y(n)) > 17)) {
         g.fillStyle = col.muted;
         g.font = `500 14px ${this.family}`;
         g.fillText(noteName(m), left - 9, y);
@@ -131,6 +135,15 @@ export class Graph {
       const x0 = Math.max(left, X(s.v));
       const x1 = i + 1 < this.targets.length ? X(this.targets[i + 1].v) : w;
       if (x1 <= left) return;
+      g.fillStyle = col.good;
+      for (const n of s.notes) {
+        if (n === s.note) continue;
+        g.globalAlpha = 0.12;
+        const b = Math.max(6, (this.tol / 50) * row);
+        g.fillRect(x0, Y(n) - b / 2, x1 - x0, b);
+        g.globalAlpha = 0.45;
+        g.fillRect(x0, Y(n) - 0.5, x1 - x0, 1);
+      }
       const y = Y(s.note);
       const bh = Math.max(6, (this.tol / 50) * row);
       g.fillStyle = col.good;
@@ -141,10 +154,10 @@ export class Graph {
       g.globalAlpha = 1;
       g.fillRect(x0, y - 1, x1 - x0, 2);
     });
-    if (target != null) {
-      g.fillStyle = col.good;
-      g.font = `700 18px ${this.family}`;
-      g.fillText(noteName(target), left - 9, Y(target));
+    for (const n of notes) {
+      g.fillStyle = n === target ? col.good : col.ink;
+      g.font = `${n === target ? '700 18px' : '600 15px'} ${this.family}`;
+      g.fillText(noteName(n), left - 9, Y(n));
     }
 
     // Ses izi

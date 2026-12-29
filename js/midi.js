@@ -1,7 +1,7 @@
 /** Web MIDI girişi; tak-çıkar destekli. onDevices(adlar[]) */
 export const midiSupported = () => !!navigator.requestMIDIAccess;
 
-export async function connectMidi({ onDown, onUp, onDevices }) {
+export async function connectMidi({ onDown, onUp, onLift, onDevices }) {
   const access = await navigator.requestMIDIAccess();
   let pedal = false;
   const held = new Set();
@@ -19,6 +19,7 @@ export async function connectMidi({ onDown, onUp, onDevices }) {
       onDown(n, v / 127);
     } else if (cmd === 0x80 || cmd === 0x90) {
       held.delete(n);
+      onLift(n);
       if (pedal) waiting.add(n);
       else up(n);
     } else if (cmd === 0xb0 && n === 64) {

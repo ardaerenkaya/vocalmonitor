@@ -1,1 +1,1 @@
-{"type":"module","private":true,"name":"vokal-monitor","scripts":{"test":"node test/pitch.test.mjs && node test/logic.test.mjs","dev":"python3 -m http.server 5173"}}
+{"type":"module","private":true,"name":"vokal-monitor","scripts":{"test":"node test/pitch.test.mjs && node test/logic.test.mjs && node test/sequence.test.mjs","dev":"python3 -m http.server 5173"}}

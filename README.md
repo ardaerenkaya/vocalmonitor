@@ -16,6 +16,7 @@ Bilinmesi gerekenler:
 - Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
 - **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı.
 - “Tam tonda” aralığı ±20 senttir (`js/music.js`, `tol`). Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur.
+- **Akor:** Birlikte basılan (ya da birlikte tutulan) 2–6 nota tek çalışma olur; öğrenci kalından inceye söyler. Ses yaklaşık 0,35 sn tam tonda tutulunca sayılır, sıradakine geçince ilerler. Fareyle akor için Shift basılı tutulur. Kurallar `js/sequence.js` içindedir.
 - Grafik susunca durur; son denemeler ve ortalama sonuçları ekranda kalır.
 
 ## Nasıl çalışır

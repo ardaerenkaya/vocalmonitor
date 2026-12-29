@@ -4,10 +4,11 @@ const TAP_MIN_MS = 900; // ekrandan kısa dokunuşta bile nota duyulacak kadar s
 
 /** Ekran piyanosu. onDown(midi) / onUp(midi) */
 export class Piano {
-  constructor(el, { onDown, onUp }) {
-    Object.assign(this, { el, onDown, onUp });
+  constructor(el, { onDown, onUp, onLift }) {
+    Object.assign(this, { el, onDown, onUp, onLift });
     this.start = 48;
-    this.target = null;
+    this.target = [];
+    this.sustained = null; // Shift basılıyken bırakılan notalar
     this.keys = new Map();
     this.touch = new Map(); // pointerId -> {midi, t}
     this.pending = new Map(); // midi -> bırakma zamanlayıcısı
@@ -41,15 +42,25 @@ export class Piano {
   press(midi) {
     clearTimeout(this.pending.get(midi));
     this.pending.delete(midi);
+    this.sustained?.delete(midi);
     this.onDown(midi);
   }
   lift(midi, since, min = TAP_MIN_MS) {
+    if (this.sustained) return void this.sustained.add(midi);
+    this.onLift(midi);
     const wait = min - (performance.now() - since);
     clearTimeout(this.pending.get(midi));
     this.pending.set(midi, setTimeout(() => {
       this.pending.delete(midi);
       this.onUp(midi);
     }, Math.max(0, wait)));
+  }
+  /** Açıkken notalar sürer; fareyle tek tek basarak akor kurmayı sağlar. */
+  sustain(on) {
+    if (on) return void (this.sustained ??= new Set());
+    const notes = this.sustained;
+    this.sustained = null;
+    notes?.forEach((m) => this.lift(m, 0));
   }
   build(force) {
     const w = this.el.clientWidth;
@@ -101,10 +112,10 @@ export class Piano {
     this.start = Math.floor(midi / 12) * 12 - (midi < this.start ? 0 : 12 * (this.octaves - 1));
     this.build(true);
   }
-  setTarget(midi) {
-    this.keys.get(this.target)?.classList.remove('target');
-    this.target = midi;
-    this.keys.get(midi)?.classList.add('target');
+  setTarget(notes) {
+    for (const m of this.target) this.keys.get(m)?.classList.remove('target');
+    this.target = notes;
+    for (const m of notes) this.keys.get(m)?.classList.add('target');
   }
   mark(midi, down) {
     this.keys.get(midi)?.classList.toggle('down', down);
