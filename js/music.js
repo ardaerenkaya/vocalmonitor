@@ -1,6 +1,9 @@
-// Nota adları ve "ne kadar saptı" hesabı. DOM'dan bağımsız.
+// Nota adları ve söylenen sesin hedefe göre durumu. DOM'dan bağımsız.
 
 const SOLFEGE = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+
+/** Bu kadar sent sapma "tam tonda" sayılır. */
+export const TOLERANCE = 30;
 
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
@@ -9,86 +12,63 @@ export const noteName = (m) => SOLFEGE[((Math.round(m) % 12) + 12) % 12];
 /** Hedefe göre sapma (sent). Oktav önemsizdir: nota hangi oktavdan söylenirse söylensin aynı sayılır. */
 export function deviation(midi, target) {
   const raw = midi - target;
-  return { cents: (raw - 12 * Math.round(raw / 12)) * 100 };
+  return (raw - 12 * Math.round(raw / 12)) * 100;
 }
 
-export const sideName = (cents) => (cents < 0 ? 'pes' : 'tiz');
-/** Sapmanın büyüklüğünü söze dök. */
-export function verdict(cents, side) {
-  if (side === 0) return 'Tam tonda';
+/** Öğrenciye söylenecek söz: [durum, ne yapmalı] */
+export function advice(cents) {
   const a = Math.abs(cents);
-  const name = cents < 0 ? 'pes' : 'tiz';
-  return a < 50 ? `Biraz ${name}` : a < 150 ? name[0].toUpperCase() + name.slice(1) : `Çok ${name}`;
+  if (a <= TOLERANCE) return ['Tam tonda', 'Böyle tut'];
+  const low = cents < 0;
+  const verb = low ? 'yükselt' : 'alçalt';
+  if (a < 80) return [low ? 'Biraz pes' : 'Biraz tiz', `Sesini biraz ${verb}`];
+  if (a < 250) return [low ? 'Pes' : 'Tiz', `Sesini ${verb}`];
+  return [low ? 'Çok pes' : 'Çok tiz', `Sesini iyice ${verb}`];
 }
 
-export function amount(cents) {
-  const a = Math.abs(cents);
-  if (Math.round(a) < 100) return `${Math.round(a)} sent`;
-  return `${(a / 100).toFixed(1).replace('.', ',').replace(',0', '')} yarım ses`;
-}
+const WINDOW_MS = 200;
+const KEEP_MS = 250;
+const SPREAD = 1.3; // yarım ses
 
-const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
-const SMOOTH_MS = 130;
-const SILENCE_MS = 300;
-const MIN_ATTEMPT_MS = 300;
-
-/** Perde akışını okunabilir bir sonuca çevirir; iki cihaz da aynı hesabı yapar. */
-export class Tracker {
+/**
+ * Tutulan notayı konuşmadan ayırır: konuşmada perde sürekli kayar, şarkıda bir yerde durur.
+ * Yalnızca en az 200 ms aynı yerde duran ses "söyleniyor" sayılır.
+ */
+export class Listener {
   constructor() {
-    this.tol = 20;
-    this.patience = SILENCE_MS; // bu kadar süre veri gelmezse ses kesilmiş sayılır
+    this.patience = 0; // ağ dalgalanması için ek hoşgörü (ms)
     this.reset(null);
   }
   reset(target) {
     this.target = target;
-    this.recent = [];
-    this.attempt = [];
-    this.last = null;
-    this.side = 0;
-  }
-  /** Akorda sıradaki sese geç */
-  retarget(target) {
-    this.reset(target);
-    this.inTune = false;
+    this.win = [];
+    this.live = null; // {t, cents}
+    this.last = null; // son denemenin ortalaması
+    this.sum = 0;
+    this.n = 0;
   }
   add(t, midi) {
-    if (midi == null) return;
-    const prev = this.attempt[this.attempt.length - 1];
-    if (prev && t - prev.t > SILENCE_MS) this.finish();
-    this.recent.push({ t, midi });
-    while (this.recent[0].t < t - SMOOTH_MS) this.recent.shift();
-    this.attempt.push({ t, midi });
-    if (this.attempt.length > 3000) this.attempt.shift();
+    const w = this.win;
+    if (w.length && t - w[w.length - 1].t > 90) w.length = 0;
+    w.push({ t, midi });
+    while (w[0].t < t - WINDOW_MS) w.shift();
+    if (t - w[0].t < WINDOW_MS - 25) return;
+    const s = w.map((p) => p.midi).sort((a, b) => a - b);
+    const cut = Math.floor(s.length * 0.1); // tek tük hatalı ölçümü sayma
+    if (s[s.length - 1 - cut] - s[cut] > SPREAD) return;
+    const core = s.slice(cut, s.length - cut);
+    const midiNow = core.reduce((a, b) => a + b, 0) / core.length;
+    if (this.target === null) return;
+    const cents = deviation(midiNow, this.target);
+    if (!this.live || t - this.live.t > KEEP_MS + this.patience) this.sum = this.n = 0;
+    this.live = { t, cents, midi: midiNow };
+    this.sum += cents;
+    this.n++;
+    if (this.n > 12) this.last = { cents: this.sum / this.n };
   }
-  finish() {
-    const a = this.attempt;
-    if (this.target != null && a.length && a[a.length - 1].t - a[0].t >= MIN_ATTEMPT_MS) {
-      const midi = median(a.map((p) => p.midi));
-      this.last = { midi, ...this.judge(midi, 0) };
-    }
-    this.attempt = [];
-    this.recent = [];
-    this.side = 0;
-  }
-  // slack: sınırda titremeyi önlemek için, tam tondayken çıkış eşiği biraz daha geniş
-  judge(midi, slack) {
-    if (this.target == null) {
-      return { cents: (midi - Math.round(midi)) * 100, side: null };
-    }
-    const d = deviation(midi, this.target);
-    return { ...d, side: Math.abs(d.cents) <= this.tol + slack ? 0 : Math.sign(d.cents) };
-  }
-  /** {mode: 'live'|'last'|'idle', midi, cents, side}  side: -1 pes, 0 tam, 1 tiz, null hedef yok */
+  /** {mode: 'live'|'last'|'idle', cents, midi} */
   read(now) {
-    const tail = this.recent[this.recent.length - 1];
-    if (tail && now - tail.t > this.patience) this.finish();
-    if (this.recent.length >= 3) {
-      const midi = median(this.recent.map((p) => p.midi));
-      const j = this.judge(midi, this.inTune ? 4 : 0);
-      this.inTune = j.side === 0;
-      return { mode: 'live', midi, ...j };
-    }
-    this.inTune = false;
+    if (this.live && now - this.live.t <= KEEP_MS + this.patience) return { mode: 'live', ...this.live };
     return this.last ? { mode: 'last', ...this.last } : { mode: 'idle' };
   }
 }

@@ -126,6 +126,8 @@ export class Mic {
     this.stream = stream;
     const [track] = stream.getAudioTracks();
     this.src = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: stream });
+    this.meter = new AnalyserNode(this.ctx, { fftSize: 2048 });
+    this.src.connect(this.meter);
     if (this.onFrame) {
       try {
         track.contentHint = 'music'; // konuşma değil müzik gibi kodla
@@ -149,6 +151,12 @@ export class Mic {
   /** Öğretmen nota çalarken mikrofonunu kıs: piyano öğrenciye bir de mikrofondan, gecikmeli gitmesin. */
   duck(on) {
     this.fader?.gain.setTargetAtTime(on ? 0.2 : 1, this.ctx.currentTime + (on ? 0 : 0.25), on ? 0.005 : 0.08);
+  }
+  /** Şu anki ses düzeyi (rms) */
+  level() {
+    if (!this.src) return 0;
+    this.meter.getFloatTimeDomainData((this.scratch ??= new Float32Array(2048)));
+    return Math.sqrt(this.scratch.reduce((s, x) => s + x * x, 0) / 2048);
   }
   stop() {
     this.run = null;

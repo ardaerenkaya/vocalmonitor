@@ -6,18 +6,24 @@
 
 1. Öğretmen sayfayı açıp **Derse başla**’ya basar. Oda bu tarayıcıda hep aynı kalır; davet linki her derste ve her öğrencide geçerlidir.
 2. Öğrenci linki açar, kulaklığı olup olmadığını seçer, **Derse katıl**’a basar, mikrofona izin verir. Konuşma hemen başlar; kamera sağ üstteki düğmeyle açılır.
-3. Öğretmen ekrandaki piyanodan, bilgisayar klavyesinden (A S D F G H J K L Ş İ beyaz, W E T Y U O P siyah tuşlar; Z / X kalın / ince sesler) ya da MIDI klavyeden nota çalar; son çalınan nota hedef olur.
+3. Öğretmen nota ya da akor çalar; bu yeni sorudur. Ekrandaki piyano, bilgisayar klavyesi (A S D F G H J K L Ş İ beyaz, W E T Y U O P siyah tuşlar; Z / X kalın / ince sesler) ya da MIDI klavye kullanılabilir.
+4. Öğrenci sınırsız dener. Ekranda yeşil çizgi hedef, top kendi sesidir. Sesi yaklaşık yarım saniye tam tonda tutunca soru kapanır ve yeni soruya kadar hiçbir şey ölçülmez.
+
+Soru kuralları:
+
+- **Akor:** Birlikte basılan (ya da birlikte tutulan) 2–6 nota tek sorudur; kalından inceye söylenir, her ses doğru olunca sıradakine geçilir. Fareyle akor için Shift basılı tutulur.
+- **İpucu:** Soru açıkken sorudaki notaları yeniden çalmak soruyu değiştirmez. Öğrenci de “Tekrar dinle”ye basabilir.
+- **Başka nota çalmak** ya da “Soruyu geç” açık soruyu bırakır. Soru doğru bilindikten sonra çalınan her nota yeni sorudur.
+- Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur. “Tam tonda” payı ±30 senttir (`js/music.js`, `TOLERANCE`).
+- Konuşma nota sayılmaz: yalnızca bir yerde duran ses gösterilir. Öğretmen konuşurken öğrencide ses dalgası görünür.
 
 Bilinmesi gerekenler:
 
 - Araç kullanılırken **Meet kapalı olmalı**; iki görüşme mikrofonu paylaşamaz ve yankı yapar.
-- **Kablolu kulaklık** en iyi sonucu verir; öğrencinin sesi o zaman hiç işlenmeden gider. Kulaklık yoksa yankı bastırma açılır ve ölçüm nota susunca başlar.
+- **Kablolu kulaklık** en iyi sonucu verir. Kulaklık yoksa yankı bastırma açılır; nota çalarken ve öğretmen konuşurken ölçüm durur.
 - Nota çalınırken öğretmenin mikrofonu kısılır; piyano öğrenciye ikinci kez, gecikmeli gitmez.
 - Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
 - **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı.
-- “Tam tonda” aralığı ±20 senttir (`js/music.js`, `tol`). Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur.
-- **Akor:** Birlikte basılan (ya da birlikte tutulan) 2–6 nota tek çalışma olur; öğrenci kalından inceye söyler. Ses yaklaşık 0,35 sn tam tonda tutulunca sayılır, sıradakine geçince ilerler. Fareyle akor için Shift basılı tutulur. Kurallar `js/sequence.js` içindedir.
-- Grafik susunca durur; son denemeler ve ortalama sonuçları ekranda kalır.
 
 ## Nasıl çalışır
 

@@ -59,23 +59,14 @@
   <p id="notice" class="notice" role="alert" hidden><span></span><button class="plain" hidden></button></p>
 
   <section id="verdict" class="verdict" data-side="none">
-    <ol id="steps" class="steps" aria-label="Akorun sesleri, kalından inceye" hidden></ol>
-    <dl class="target"><dt>Hedef</dt><dd id="target">–</dd></dl>
-    <div class="result">
-      <strong id="word"></strong>
-      <span id="amount"></span>
-    </div>
-    <dl class="sung"><dt>Söylenen</dt><dd id="sung">–</dd></dl>
-    <div class="meter" aria-hidden="true">
-      <span>pes</span>
-      <div class="track"><i id="zone"></i><b id="needle"></b></div>
-      <span>tiz</span>
-    </div>
+    <ol id="steps" class="steps" aria-label="Söylenecek sesler" hidden></ol>
+    <strong id="word" aria-live="polite"></strong>
+    <span id="amount"></span>
   </section>
 
   <div class="middle">
     <section class="stage">
-      <canvas id="graph" role="img" aria-label="Söylenen sesin zamana göre grafiği"></canvas>
+      <canvas id="graph" role="img" aria-label="Yeşil çizgi hedef nota, top söylenen ses"></canvas>
       <div id="invite" class="invite" hidden>
         <p>Öğrencin bu linkle ya da kodla katılabilir</p>
         <output id="invite-code"></output>
@@ -90,9 +81,10 @@
   <audio id="voice" autoplay></audio>
 
   <footer>
-    <div class="bar student">
-      <button id="phones"></button>
-      <span class="level">Sesin <span class="vu"><i id="vu"></i></span></span>
+    <div class="bar">
+      <button id="again" class="primary student" disabled>Tekrar dinle</button>
+      <button id="phones" class="student"></button>
+      <button id="skip" class="teacher" disabled>Soruyu geç</button>
     </div>
     <div class="keys teacher">
       <button id="oct-down" aria-label="Kalın sesler">‹</button>
