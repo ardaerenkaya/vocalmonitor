@@ -2,7 +2,9 @@
 //  1) Taraflar birbirini herkese açık MQTT aracıları üzerinden bulur (içerik oda kodundan
 //     türetilen anahtarla şifrelenir). Bu yol kurulur kurulmaz oda çalışmaya başlar.
 //  2) Arka planda cihazdan cihaza WebRTC veri kanalı açılır ve trafik oraya geçer.
-//  3) Ağ doğrudan bağlantıya izin vermiyorsa aracı yolu kullanılmaya devam eder.
+//     Görüşmenin sesi ve görüntüsü de aynı doğrudan bağlantıdan gider.
+//  3) Ağ doğrudan bağlantıya izin vermiyorsa nota ve grafik aracı yoluyla sürer;
+//     ses ve görüntü bu yola sığmaz (onun için ICE listesine bir TURN sunucusu gerekir).
 
 import { MqttLite } from './mqtt-lite.js';
 
@@ -30,7 +32,7 @@ export const validCode = (s) => s.length === 6 && [...s].every((c) => ALPHABET.i
 const rid = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 export class Link {
-  /** on: { peer(info|null), message(kind, data), path({direct, ms}), full(), replaced() } */
+  /** on: { peer(info|null), message(kind, data), path({direct, ms}), media(tracks), full(), replaced() } */
   constructor({ code, role, name = '', on }) {
     Object.assign(this, { code, role, name, on });
     this.host = role === 'teacher';
@@ -40,6 +42,7 @@ export class Link {
     this.born = Date.now();
     this.count = 0;
     this.seen = new Set();
+    this.local = { audio: null, video: null }; // karşıya giden parçalar
     this.peer = null; // { epoch, id, name }
     this.lastRx = 0;
     this.rtt = 0;
@@ -199,6 +202,34 @@ export class Link {
     else this.on.message(k, d);
   }
 
+  // --- görüşme ---
+  /** Parçayı değiştirir ya da (null) keser; yeniden pazarlık gerekmez. */
+  setTrack(kind, track) {
+    this.local[kind] = track;
+    this.senderOf(kind)?.replaceTrack(track).catch((err) => console.warn(kind, err));
+  }
+  senderOf(kind) {
+    return this.pc?.getTransceivers().find((t) => t.receiver.track.kind === kind)?.sender;
+  }
+  async attachMedia(pc) {
+    for (const t of pc.getTransceivers()) {
+      t.direction = 'sendrecv';
+      await t.sender.replaceTrack(this.local[t.receiver.track.kind]);
+    }
+  }
+  // Şan sesi için bol bit hızı; görüntü ise notaların önüne geçmeyecek kadar
+  async tuneMedia() {
+    for (const [kind, max] of [['audio', 128000], ['video', 600000]]) {
+      try {
+        const sender = this.senderOf(kind);
+        const p = sender.getParameters();
+        p.encodings[0].maxBitrate = max;
+        if (kind === 'audio') p.encodings[0].priority = 'high';
+        await sender.setParameters(p);
+      } catch {} // desteklemeyen tarayıcı kendi varsayılanıyla sürer
+    }
+  }
+
   // --- WebRTC ---
   newPc(sid) {
     this.closeRtc();
@@ -207,6 +238,7 @@ export class Link {
     this.sid = sid;
     this.fast = pc.createDataChannel('fast', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
     this.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 2 });
+    pc.ontrack = () => pc === this.pc && this.on.media(pc.getReceivers().map((r) => r.track));
     for (const ch of [this.fast, this.ctl]) {
       ch.onmessage = (e) => {
         if (pc !== this.pc || !this.peer) return;
@@ -216,6 +248,7 @@ export class Link {
       ch.onopen = () => {
         if (pc !== this.pc || !this.direct) return;
         this.attempt = 0;
+        this.tuneMedia();
         this.send('ping', Math.round(performance.now()), { fast: true });
       };
       ch.onclose = () => pc === this.pc && this.rtcFailed();
@@ -230,6 +263,9 @@ export class Link {
       const sid = rid();
       const pc = this.newPc(sid);
       this.giveUp = setTimeout(() => pc === this.pc && !this.direct && this.rtcFailed(), 12000);
+      pc.addTransceiver('audio');
+      pc.addTransceiver('video');
+      await this.attachMedia(pc);
       await pc.setLocalDescription(await pc.createOffer());
       if (pc === this.pc && this.peer) this.relay('rtc', { sid, sdp: pc.localDescription.toJSON() }, { to: this.peer.epoch });
     } catch (err) {
@@ -241,6 +277,7 @@ export class Link {
     if (sdp?.type === 'offer') {
       const pc = this.newPc(sid);
       await pc.setRemoteDescription(sdp);
+      await this.attachMedia(pc);
       await pc.setLocalDescription(await pc.createAnswer());
       if (pc === this.pc && this.peer) this.relay('rtc', { sid, sdp: pc.localDescription.toJSON() }, { to: this.peer.epoch });
     } else if (sid === this.sid && this.pc) {

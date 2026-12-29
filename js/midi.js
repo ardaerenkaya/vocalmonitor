@@ -1,14 +1,6 @@
 /** Web MIDI girişi; tak-çıkar destekli. onDevices(adlar[]) */
 export const midiSupported = () => !!navigator.requestMIDIAccess;
 
-export async function midiAlreadyAllowed() {
-  try {
-    return midiSupported() && (await navigator.permissions.query({ name: 'midi' })).state === 'granted';
-  } catch {
-    return false;
-  }
-}
-
 export async function connectMidi({ onDown, onUp, onDevices }) {
   const access = await navigator.requestMIDIAccess();
   let pedal = false;

@@ -4,7 +4,7 @@ import { Tracker, deviation, amount, noteName, hzToMidi } from '../js/music.js';
 import { renderTone } from '../js/audio.js';
 import { PitchDetector } from '../js/pitch-worklet.js';
 
-assert.equal(noteName(69), 'La4'); assert.equal(noteName(60, true), 'C4');
+assert.equal(noteName(69), 'La4'); assert.equal(noteName(60), 'Do4');
 assert.deepEqual([deviation(69 - 12.3, 69)].map((d) => [Math.round(d.cents), d.oct])[0], [-30, -1]);
 assert.equal(deviation(76, 69).oct, 0);
 assert.equal(amount(-32.4), '32 sent'); assert.equal(amount(150), '1,5 yarım ses'); assert.equal(amount(99.7), '1 yarım ses');

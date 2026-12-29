@@ -17,8 +17,12 @@
 <main id="home" class="home">
   <h1>Vokal Monitör</h1>
 
-  <form id="join" class="panel" autocomplete="off">
-    <h2>Derse katıl</h2>
+  <section id="host" class="panel">
+    <button id="create" class="primary">Derse başla</button>
+    <button id="have-code" class="plain">Öğrenciyim, oda kodum var</button>
+  </section>
+
+  <form id="join" class="panel" autocomplete="off" hidden>
     <label id="code-field">Oda kodu
       <input id="code" class="code" maxlength="9" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="ABC234">
     </label>
@@ -26,30 +30,30 @@
       <input id="name" maxlength="30" autocomplete="given-name" enterkeyhint="go">
     </label>
     <fieldset>
-      <legend>Notayı nereden duyacaksın?</legend>
+      <legend>Kulaklığın takılı mı?</legend>
       <div class="seg">
-        <label><input type="radio" name="listen" value="headphones"><span>Kulaklık</span></label>
-        <label><input type="radio" name="listen" value="speaker" checked><span>Hoparlör</span></label>
+        <label><input type="radio" name="listen" value="headphones"><span>Evet</span></label>
+        <label><input type="radio" name="listen" value="speaker" checked><span>Hayır</span></label>
       </div>
       <p class="hint" id="listen-hint"></p>
     </fieldset>
     <p id="join-error" class="error" role="alert" hidden></p>
     <button class="primary">Derse katıl</button>
-    <p class="hint">Mikrofon izni istendiğinde “İzin ver”e dokun. Sesin kaydedilmez ve gönderilmez; yalnızca perde bilgisi iletilir.</p>
+    <p class="hint">Mikrofon izni istendiğinde “İzin ver”e dokun. Sesin yalnızca öğretmenine gider, kaydedilmez.</p>
   </form>
-
-  <section id="host" class="panel">
-    <h2>Öğretmen</h2>
-    <p id="host-text">Oda oluştur, linki öğrencine gönder.</p>
-    <button id="create" class="primary">Oda oluştur</button>
-  </section>
 </main>
 
 <main id="room" class="room" hidden>
   <header>
-    <button id="room-code" class="chip" title="Davet linkini kopyala"></button>
     <p id="status" class="status" role="status"></p>
-    <button id="open-settings" class="plain">Ayarlar</button>
+    <span id="midi" class="midi teacher"></span>
+    <button id="room-code" class="tool teacher"><span>Davet linki</span></button>
+    <button id="mic-btn" class="tool" aria-pressed="true" aria-label="Mikrofon">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="M4 4l16 16"/></svg>
+    </button>
+    <button id="cam-btn" class="tool" aria-pressed="false" aria-label="Kamera">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h11v9h-11zM14.5 11l6-3v8l-6-3"/><path class="slash" d="M4 4l16 16"/></svg>
+    </button>
   </header>
 
   <p id="notice" class="notice" role="alert" hidden><span></span><button class="plain" hidden></button></p>
@@ -68,21 +72,26 @@
     </div>
   </section>
 
-  <section class="stage">
-    <canvas id="graph" role="img" aria-label="Söylenen sesin zamana göre grafiği"></canvas>
-    <div id="invite" class="invite" hidden>
-      <p>Öğrencin bu linkle ya da kodla katılabilir</p>
-      <output id="invite-code"></output>
-      <button id="share" class="primary">Davet linkini kopyala</button>
-    </div>
-  </section>
+  <div class="middle">
+    <section class="stage">
+      <canvas id="graph" role="img" aria-label="Söylenen sesin zamana göre grafiği"></canvas>
+      <div id="invite" class="invite" hidden>
+        <p>Öğrencin bu linkle ya da kodla katılabilir</p>
+        <output id="invite-code"></output>
+        <button id="share" class="primary">Davet linkini kopyala</button>
+      </div>
+    </section>
+    <section id="videos" class="videos" hidden>
+      <video id="remote" playsinline autoplay muted hidden></video>
+      <video id="self" playsinline autoplay muted hidden></video>
+    </section>
+  </div>
+  <audio id="voice" autoplay></audio>
 
   <footer>
-    <div class="bar">
-      <button id="replay" disabled>Tekrar çal</button>
-      <button id="clear" class="teacher" disabled>Hedefi kaldır</button>
-      <button id="midi" class="teacher">MIDI bağla</button>
-      <label class="level student">Mikrofon <span class="vu"><i id="vu"></i></span></label>
+    <div class="bar student">
+      <button id="phones"></button>
+      <span class="level">Sesin <span class="vu"><i id="vu"></i></span></span>
     </div>
     <div class="keys teacher">
       <button id="oct-down" aria-label="Bir oktav aşağı">‹</button>
@@ -91,39 +100,6 @@
     </div>
   </footer>
 </main>
-
-<dialog id="settings">
-  <form method="dialog">
-    <h2>Ayarlar</h2>
-    <fieldset class="teacher">
-      <legend>“Tam tonda” sayılma aralığı</legend>
-      <div class="seg">
-        <label><input type="radio" name="tol" value="35"><span>±35 sent</span></label>
-        <label><input type="radio" name="tol" value="20" checked><span>±20 sent</span></label>
-        <label><input type="radio" name="tol" value="10"><span>±10 sent</span></label>
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend id="room-listen-legend">Notayı nereden duyuyorsun?</legend>
-      <div class="seg">
-        <label><input type="radio" name="room-listen" value="headphones"><span>Kulaklık</span></label>
-        <label><input type="radio" name="room-listen" value="speaker" checked><span>Hoparlör</span></label>
-      </div>
-      <p class="hint" id="room-listen-hint"></p>
-    </fieldset>
-    <label id="volume-label">Nota sesi (bu cihazda)
-      <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8">
-    </label>
-    <fieldset>
-      <legend>Nota adları</legend>
-      <div class="seg">
-        <label><input type="radio" name="names" value="sol" checked><span>Do Re Mi</span></label>
-        <label><input type="radio" name="names" value="abc"><span>C D E</span></label>
-      </div>
-    </fieldset>
-    <button class="primary">Tamam</button>
-  </form>
-</dialog>
 
 <noscript>Bu araç için JavaScript açık olmalı.</noscript>
 <script type="module" src="js/app.js"></script>

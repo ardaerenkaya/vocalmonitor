@@ -7,7 +7,6 @@ export class Piano {
   constructor(el, { onDown, onUp }) {
     Object.assign(this, { el, onDown, onUp });
     this.start = 48;
-    this.letters = false;
     this.target = null;
     this.keys = new Map();
     this.touch = new Map(); // pointerId -> {midi, t}
@@ -69,7 +68,7 @@ export class Piano {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.midi = m;
-      b.setAttribute('aria-label', noteName(m, this.letters));
+      b.setAttribute('aria-label', noteName(m));
       const u = 100 / whites;
       if (isBlack(m)) {
         b.className = 'key black';
@@ -79,7 +78,7 @@ export class Piano {
         b.className = 'key';
         b.style.left = `${i * u}%`;
         b.style.width = `${u}%`;
-        b.textContent = m % 12 === 0 ? noteName(m, this.letters) : noteName(m, this.letters).replace(/\d+$/, '');
+        b.textContent = m % 12 === 0 ? noteName(m) : noteName(m).replace(/\d+$/, '');
         i++;
       }
       this.keys.set(m, b);
@@ -94,10 +93,6 @@ export class Piano {
   show(midi) {
     if (midi >= this.start && midi <= this.end) return;
     this.start = Math.floor(midi / 12) * 12 - (midi < this.start ? 0 : 12 * (this.octaves - 1));
-    this.build(true);
-  }
-  setNames(letters) {
-    this.letters = letters;
     this.build(true);
   }
   setTarget(midi) {

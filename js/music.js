@@ -1,13 +1,12 @@
 // Nota adları ve "ne kadar saptı" hesabı. DOM'dan bağımsız.
 
 const SOLFEGE = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
-const LETTERS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
-export const noteName = (m, letters) => {
+export const noteName = (m) => {
   const n = Math.round(m);
-  return (letters ? LETTERS : SOLFEGE)[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+  return SOLFEGE[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
 };
 
 /**

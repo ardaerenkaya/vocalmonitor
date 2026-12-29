@@ -4,23 +4,26 @@
 
 ## Derste kullanım
 
-1. Öğretmen **Oda oluştur**’a basar, davet linkini gönderir. Adres çubuğundaki `#ogretmen=KOD` adresi yer imlerine eklenirse her derste aynı oda ve aynı link kullanılabilir (kendi adresini öğrenciye gönderme; davet linkini kullan).
-2. Öğrenci linki açar, **Derse katıl**’a basar, mikrofona izin verir.
+1. Öğretmen sayfayı açıp **Derse başla**’ya basar. Oda bu tarayıcıda hep aynı kalır; davet linki her derste ve her öğrencide geçerlidir.
+2. Öğrenci linki açar, kulaklığı olup olmadığını seçer, **Derse katıl**’a basar, mikrofona izin verir. Konuşma hemen başlar; kamera sağ üstteki düğmeyle açılır.
 3. Öğretmen piyanodan ya da MIDI klavyeden nota çalar; son çalınan nota hedef olur.
 
 Bilinmesi gerekenler:
 
-- **Görüntülü görüşme ile bu araç ayrı cihazlarda olmalı** (özellikle telefonda). Telefonlar mikrofonu genellikle aynı anda tek uygulamaya verir.
-- **Kablolu kulaklık** en iyi sonucu verir. Bluetooth kulaklık duyulan notayı belirgin biçimde geciktirir. Kulaklık yoksa “Hoparlör” seçili kalmalı: ölçüm, nota susunca başlar.
-- **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı; Safari MIDI desteklemez.
-- Notayı başka oktavdan söylemek yanlış sayılmaz, ekranda ayrıca belirtilir.
+- Araç kullanılırken **Meet kapalı olmalı**; iki görüşme mikrofonu paylaşamaz ve yankı yapar.
+- **Kablolu kulaklık** en iyi sonucu verir; öğrencinin sesi o zaman hiç işlenmeden gider. Kulaklık yoksa yankı bastırma açılır ve ölçüm nota susunca başlar.
+- Nota çalınırken öğretmenin mikrofonu kısılır; piyano öğrenciye ikinci kez, gecikmeli gitmez.
+- Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
+- **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı.
+- “Tam tonda” aralığı ±20 senttir (`js/music.js`, `tol`). Notayı başka oktavdan söylemek yanlış sayılmaz.
 
 ## Nasıl çalışır
 
-- Notanın sesi ağdan **gönderilmez**; yalnızca “La4 çalındı” bilgisi gider, ses öğrencinin cihazında üretilir.
-- Öğrencinin sesi cihazından çıkmaz; perde cihazda ölçülür (YIN, AudioWorklet), yalnızca sayısal sonuç iletilir.
-- Cihazlar WebRTC veri kanalıyla doğrudan konuşur. Birbirlerini bulmak için, ayrıca doğrudan yol engelliyse yedek olarak, herkese açık MQTT aracıları (EMQX, HiveMQ, Mosquitto) kullanılır; içerik oda kodundan türetilen anahtarla şifrelenir.
-- Bu aracılar ücretsizdir ve kesintisizlik garantisi vermez. Adresleri `js/link.js` içindeki `BROKERS` listesindedir.
+- Notanın sesi ağdan gönderilmez; yalnızca “La4 çalındı” bilgisi gider, ses öğrencinin cihazında üretilir.
+- Perde öğrencinin cihazında, ses ağa çıkmadan ölçülür (YIN, AudioWorklet). Ağ sesi bozsa da ölçüm etkilenmez.
+- Nota, perde, konuşma ve görüntü tek bir WebRTC bağlantısıyla doğrudan cihazdan cihaza gider; hiçbir yerde kaydedilmez.
+- Cihazlar birbirini herkese açık MQTT aracılarıyla (EMQX, HiveMQ, Mosquitto) bulur; içerik oda kodundan türetilen anahtarla şifrelenir. Aracılar kesintisizlik garantisi vermez (`js/link.js`, `BROKERS`).
+- Doğrudan bağlantıya izin vermeyen ağlarda nota ve grafik aracılar üzerinden sürer, **ses ve görüntü gelmez**. Bunun çözümü `js/link.js` içindeki `ICE` listesine bir TURN sunucusu eklemektir.
 
 ## Geliştirme
 

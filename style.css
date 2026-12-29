@@ -47,13 +47,12 @@ button.plain { border-color: transparent; background: none; color: var(--accent)
 .panel h2 { font-size: 19px; font-weight: 600; }
 label, legend { font-weight: 500; }
 label small { color: var(--muted); font-weight: 400; font-size: 14px; }
-input:not([type=radio]):not([type=range]) {
+input:not([type=radio]) {
   display: block; width: 100%; height: 50px; margin-top: 6px; padding: 0 14px;
   border: 1px solid var(--key-line); border-radius: 8px; background: var(--bg);
 }
 input.code { font-size: 24px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
 input::placeholder { color: var(--muted); opacity: .5; }
-input[type=range] { display: block; width: 100%; height: 32px; margin: 4px 0 0; accent-color: var(--accent); }
 .seg { display: flex; margin: 6px 0; border: 1px solid var(--key-line); border-radius: 8px; overflow: hidden; }
 .seg label { flex: 1; position: relative; }
 .seg label + label { border-left: 1px solid var(--key-line); }
@@ -68,13 +67,11 @@ input[type=range] { display: block; width: 100%; height: 32px; margin: 4px 0 0; 
   padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 body[data-role=teacher] .student, body[data-role=student] .teacher { display: none !important; }
-header { display: flex; align-items: center; gap: 12px; }
-.chip { min-height: 40px; padding: 0 12px; font-weight: 600; letter-spacing: .1em; }
+header { display: flex; align-items: center; gap: 8px; }
 .status { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--sharp); }
 .status[data-on="1"]::before { background: var(--good); }
 .status small { color: var(--muted); font-size: 14px; }
-header .plain { min-height: 40px; padding: 0 6px; }
 .notice { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; background: var(--sharp-bg); font-size: 15px; }
 .notice span { flex: 1; }
 .notice button { flex: none; text-decoration: underline; color: inherit; }
@@ -101,6 +98,19 @@ header .plain { min-height: 40px; padding: 0 6px; }
 #zone { position: absolute; inset: 0 auto; background: var(--good); opacity: .55; border-radius: 3px; }
 #needle { position: absolute; top: -5px; left: 50%; width: 6px; height: 22px; margin-left: -3px; border-radius: 3px; background: var(--ink); opacity: 0; }
 
+/* Görüşme */
+.midi { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.tool { display: grid; place-items: center; min-width: 46px; padding: 0 12px; white-space: nowrap; }
+.tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool[aria-pressed=true] .slash { display: none; }
+.tool[aria-pressed=false] { color: var(--muted); }
+#mic-btn[aria-pressed=false] { color: var(--sharp); background: var(--sharp-bg); border-color: transparent; }
+.middle { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.videos { position: relative; flex: none; width: clamp(200px, 26vw, 380px); border-radius: 14px; overflow: hidden; background: var(--key-black); }
+.videos video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#self { transform: scaleX(-1); }
+#remote:not([hidden]) + #self { inset: auto 8px 8px auto; width: 30%; min-width: 64px; height: auto; aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--panel); }
+
 .stage { position: relative; flex: 1; min-height: 110px; border-radius: 14px; overflow: hidden; background: var(--panel); }
 #graph { position: absolute; inset: 0; width: 100%; height: 100%; }
 .invite { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 12px; text-align: center; background: var(--panel); }
@@ -110,7 +120,7 @@ header .plain { min-height: 40px; padding: 0 6px; }
 .level { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 15px; }
 .vu { width: clamp(80px, 22vw, 200px); height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); }
 .vu i { display: block; height: 100%; background: var(--good); transform-origin: left; transform: scaleX(0); }
-.keys { display: flex; gap: 6px; margin-top: 10px; height: clamp(104px, 22vh, 190px); }
+.keys { display: flex; gap: 6px; height: clamp(104px, 22vh, 190px); }
 .keys > button { flex: none; width: 40px; height: auto; padding: 0; font-size: 26px; }
 .piano { position: relative; flex: 1; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .key {
@@ -125,15 +135,17 @@ header .plain { min-height: 40px; padding: 0 6px; }
 .key.black.down { background: #6a5cd0; }
 .key:focus-visible { z-index: 2; }
 
-dialog { width: min(100% - 32px, 420px); padding: 22px; border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); }
-dialog::backdrop { background: rgb(15 12 30 / .5); }
-dialog form { display: grid; gap: 18px; }
-dialog h2 { font-size: 19px; }
-
 @media (max-width: 520px) {
   .verdict { padding: 10px 14px 12px; }
   .keys > button { width: 32px; }
+  .midi { display: none; }
   .bar button { padding: 0 11px; font-size: 15px; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .middle { flex-direction: column-reverse; }
+  .videos { width: 100%; height: 25%; min-height: 110px; }
+  .videos video { object-fit: contain; }
+  #remote:not([hidden]) + #self { object-fit: cover; width: 72px; }
 }
 /* Yatay tutulan telefon */
 @media (max-height: 480px) {
@@ -143,7 +155,7 @@ dialog h2 { font-size: 19px; }
   .result strong { font-size: 28px; }
   .verdict dd { font-size: 22px; }
   .stage { min-height: 60px; }
-  .keys { height: 92px; margin-top: 6px; }
+  .keys { height: 92px; }
   .bar button { min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

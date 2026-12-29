@@ -76,9 +76,6 @@ export class Synth {
     }
     return buf;
   }
-  set volume(v) {
-    this.out.gain.value = v * v * 0.9;
-  }
   on(midi, vel = 0.8) {
     this.off(midi);
     const root = Math.min(HIGH, Math.max(LOW, LOW + Math.round((midi - LOW) / STEP) * STEP));
@@ -114,52 +111,77 @@ export class Synth {
 }
 
 /** Kullanıcı dokunuşu içinde çağrılmalı. */
-export function openAudio(withMic) {
+export function openAudio() {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = withMic ? 'play-and-record' : 'playback';
+    if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
   } catch {}
   const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   ctx.resume();
   return ctx;
 }
 
-/** onFrame({hz, rms}), onState('ok'|'blocked'|'unsupported'|'missing'|'busy'|'interrupted') */
+/**
+ * Mikrofon. onTrack: karşıya gidecek ses; onFrame({hz, rms}): perde ölçümü (yalnızca öğrencide);
+ * onState('ok'|'blocked'|'unsupported'|'missing'|'busy'|'interrupted')
+ */
 export class Mic {
-  constructor(ctx, { onFrame, onState }) {
-    Object.assign(this, { ctx, onFrame, onState });
+  constructor(ctx, { onFrame, onTrack, onState }) {
+    Object.assign(this, { ctx, onFrame, onTrack, onState });
   }
-  async start() {
+  /** echo: hoparlör kullanılıyorsa yankı bastırma gerekir; kulaklıkta ses hiç işlenmez. */
+  async start({ echo, gain }) {
     this.stop();
+    const run = (this.run = {});
     if (!navigator.mediaDevices?.getUserMedia || !this.ctx.audioWorklet) return this.onState('unsupported');
+    let stream;
     try {
-      // Telefon görüşmesi işlemleri (yankı/gürültü bastırma) şan sesini bozar; hepsi kapalı.
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+      // Gürültü bastırma uzun tutulan notaları "gürültü" sanıp kısar; hep kapalı.
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: echo, noiseSuppression: false, autoGainControl: gain, channelCount: 1 },
       });
-      if (!this.loaded) await this.ctx.audioWorklet.addModule(new URL('./pitch-worklet.js', import.meta.url));
+      if (this.onFrame && !this.loaded) await this.ctx.audioWorklet.addModule(new URL('./pitch-worklet.js', import.meta.url));
       this.loaded = true;
     } catch (e) {
-      this.stop();
+      stream?.getTracks().forEach((t) => t.stop());
+      if (run !== this.run) return;
       return this.onState({ NotAllowedError: 'blocked', SecurityError: 'blocked', NotFoundError: 'missing' }[e.name] || 'busy');
     }
-    const [track] = this.stream.getAudioTracks();
-    this.src = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: this.stream });
-    this.node = new AudioWorkletNode(this.ctx, 'pitch', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
-    this.node.port.onmessage = (e) => this.onFrame(e.data);
-    // Sessiz çıkış: bazı tarayıcılar bağlanmamış düğümü çalıştırmaz
-    this.src.connect(this.node).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
+    if (run !== this.run) return stream.getTracks().forEach((t) => t.stop());
+    this.stream = stream;
+    const [track] = stream.getAudioTracks();
+    this.src = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: stream });
+    if (this.onFrame) {
+      try {
+        track.contentHint = 'music'; // konuşma değil müzik gibi kodla
+      } catch {}
+      this.node = new AudioWorkletNode(this.ctx, 'pitch', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+      this.node.port.onmessage = (e) => this.onFrame(e.data);
+      // Sessiz çıkış: bazı tarayıcılar bağlanmamış düğümü çalıştırmaz
+      this.src.connect(this.node).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
+      this.onTrack(track);
+    } else {
+      this.fader = new GainNode(this.ctx);
+      const out = new MediaStreamAudioDestinationNode(this.ctx, { channelCount: 1 });
+      this.src.connect(this.fader).connect(out);
+      this.onTrack(out.stream.getAudioTracks()[0]);
+    }
     track.onmute = () => this.onState('interrupted');
     track.onunmute = () => this.onState('ok');
     track.onended = () => this.onState('interrupted');
     this.onState(track.muted ? 'interrupted' : 'ok');
   }
+  /** Öğretmen nota çalarken mikrofonunu kıs: piyano öğrenciye bir de mikrofondan, gecikmeli gitmesin. */
+  duck(on) {
+    this.fader?.gain.setTargetAtTime(on ? 0.2 : 1, this.ctx.currentTime + (on ? 0 : 0.25), on ? 0.005 : 0.08);
+  }
   stop() {
+    this.run = null;
     this.src?.disconnect();
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => {
       t.onmute = t.onunmute = t.onended = null;
       t.stop();
     });
-    this.src = this.node = this.stream = null;
+    this.src = this.node = this.fader = this.stream = null;
   }
 }

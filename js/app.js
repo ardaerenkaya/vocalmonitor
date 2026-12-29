@@ -3,7 +3,7 @@ import { Mic, Synth, openAudio } from './audio.js';
 import { Graph } from './graph.js';
 import { Piano } from './piano.js';
 import { Tracker, amount, hzToMidi, noteName } from './music.js';
-import { connectMidi, midiAlreadyAllowed, midiSupported } from './midi.js';
+import { connectMidi, midiSupported } from './midi.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -17,22 +17,23 @@ const setRadio = (name, value) => {
 };
 
 const s = {
-  role: null, code: '', peer: null, everMet: false, path: null,
-  listen: 'speaker', micState: null, letters: store.get('names', 'sol') === 'abc',
-  target: null, listening: false, level: 0, block: '',
+  role: null, code: '', peer: null, everMet: false, path: null, metAt: 0,
+  listen: 'speaker', micState: null, micOn: true, camOn: false, peerCam: false,
+  target: null, listening: false, level: 0, block: '', silent: false,
 };
 let ctx, synth, mic, link, graph, piano;
 const tracker = new Tracker();
 
 // ---------------------------------------------------------------- Giriş ekranı
 
+// Öğrenci davet linkiyle (#oda=KOD) gelir. Linksiz açılan sayfa öğretmenindir; odası hep aynı kalır.
 const params = new URLSearchParams(location.hash.slice(1));
 const invited = cleanCode(params.get('oda') || '');
-const resumed = cleanCode(params.get('ogretmen') || '');
+const resumed = cleanCode(params.get('ogretmen') || store.get('room', ''));
 
 const LISTEN_HINT = {
-  headphones: 'En iyi sonuç: nota çalarken de söyleyebilirsin. Kablolu kulaklık en az gecikmeyi verir.',
-  speaker: 'Mikrofon notayı senin sesin sanmasın diye, ölçüm nota susunca başlar.',
+  headphones: 'Böylesi en iyisi. Kablolu kulaklık Bluetooth’tan daha az gecikir.',
+  speaker: 'Kulaklıkla çok daha iyi çalışır. Kulaklıksız, ölçüm nota susunca başlar.',
 };
 const joinHint = () => ($('listen-hint').textContent = LISTEN_HINT[radio('listen')]);
 
@@ -41,15 +42,19 @@ setRadio('listen', store.get('listen', 'speaker'));
 joinHint();
 document.querySelectorAll('input[name=listen]').forEach((r) => r.addEventListener('change', joinHint));
 
+const showJoin = () => {
+  $('host').hidden = true;
+  $('join').hidden = false;
+};
 if (validCode(invited)) {
   $('code').value = invited;
-  $('host').hidden = true;
+  $('code-field').hidden = true;
+  showJoin();
 }
-if (validCode(resumed)) {
-  $('join').hidden = true;
-  $('host-text').textContent = `${resumed} kodlu odan hazır. Öğrencinin linki aynı kalır.`;
-  $('create').textContent = 'Odaya gir';
-}
+$('have-code').addEventListener('click', () => {
+  showJoin();
+  $('code').focus();
+});
 // Aynı sekmede başka bir davet linki açılırsa
 addEventListener('hashchange', () => !s.role && location.reload());
 
@@ -82,37 +87,29 @@ function enter(role, code) {
   history.replaceState(null, '', `#${role === 'teacher' ? 'ogretmen' : 'oda'}=${code}`);
   $('home').hidden = true;
   $('room').hidden = false;
-  $('room-code').textContent = code;
   $('invite-code').textContent = code;
 
-  ctx = openAudio(role === 'student'); // dokunuş anında açılmalı
+  ctx = openAudio(); // dokunuş anında açılmalı
   synth = new Synth(ctx);
   graph = new Graph($('graph'));
-  graph.letters = s.letters;
-  setRadio('names', s.letters ? 'abc' : 'sol');
-  $('volume').value = store.get('volume', '0.8');
-  synth.volume = +$('volume').value;
   ctx.onstatechange = notices;
+  $('zone').style.left = `${50 - tracker.tol / 2}%`;
+  $('zone').style.width = `${tracker.tol}%`;
 
-  if (role === 'student') {
-    setRadio('room-listen', s.listen);
-    mic = new Mic(ctx, { onFrame: studentFrame, onState: micState });
-    mic.start();
-  } else {
-    setTolerance(+store.get('tol', '20'));
-    setRadio('tol', tracker.tol);
+  mic = new Mic(ctx, { onFrame: role === 'student' ? studentFrame : null, onTrack: sendVoice, onState: micState });
+  if (role === 'teacher') {
+    store.set('room', code);
     piano = new Piano($('piano'), { onDown: (n) => teacherOn(n, 0.8), onUp: teacherOff });
-    piano.letters = s.letters;
     $('oct-down').onclick = () => piano.shift(-1);
     $('oct-up').onclick = () => piano.shift(1);
-    midiAlreadyAllowed().then((ok) => ok && startMidi());
-    if (!midiSupported()) $('midi').textContent = 'MIDI desteklenmiyor';
   }
-  link = new Link({ code, role, name: $('name').value.trim(), on: { peer: onPeer, message: onMessage, path: onPath, full: onFull, replaced: onReplaced } });
+  link = new Link({ code, role, name: $('name').value.trim(), on: { peer: onPeer, message: onMessage, path: onPath, media: onMedia, full: onFull, replaced: onReplaced } });
   $('invite').hidden = role !== 'teacher';
-  listenHint();
+  phonesLabel();
   status();
   keepAwake();
+  // İzin pencereleri üst üste binmesin: önce mikrofon, sonra MIDI
+  startMic().then(() => role === 'teacher' && startMidi());
   requestAnimationFrame(frame);
 }
 
@@ -121,21 +118,25 @@ function onPeer(peer) {
   s.path = null;
   if (peer) {
     s.everMet = true;
+    s.metAt = Date.now();
     s.block = '';
     if (s.role === 'student') sendInfo();
     else {
+      sendState();
       feed.reset();
       graph.clear();
       tracker.reset(s.target);
     }
   } else {
     synth.allOff();
+    s.peerCam = false;
+    videos();
     s.listening = false;
     s.level = 0;
     if (s.role === 'student') {
       noteSeq.clear();
       lastOn = 0;
-    } else s.micState = null;
+    } else s.micPeer = null;
   }
   $('invite').hidden = s.role !== 'teacher' || !!peer || s.everMet;
   status();
@@ -145,6 +146,7 @@ function onPath(p) {
   tracker.patience = s.role === 'teacher' && !p.direct ? 600 : 300;
   s.path = p;
   status();
+  notices();
 }
 function onFull() {
   s.block = 'Bu odada şu an başka bir öğrenci var. Yer açılınca otomatik bağlanacaksın.';
@@ -159,47 +161,45 @@ function onReplaced() {
 }
 
 function onMessage(kind, d) {
-  if (s.role === 'student') {
+  if (kind === 'cam') {
+    s.peerCam = !!d;
+    videos();
+  } else if (s.role === 'student') {
     if (kind === 'note') studentNote(d);
     else if (kind === 'state') {
-      setTolerance(d.tol);
       if (d.target !== s.target) setTarget(d.target);
-    } else if (kind === 'listen') setListen(d === 'headphones' ? 'headphones' : 'speaker');
+      s.peerCam = d.cam;
+      videos();
+    }
   } else if (kind === 'pitch') feed.receive(d);
   else if (kind === 'info') {
-    s.listen = d.listen;
-    s.micState = d.mic;
-    setRadio('room-listen', s.listen);
+    s.micPeer = d.mic;
+    s.peerCam = d.cam;
+    videos();
     sendState();
-    listenHint();
     notices();
   }
 }
-const sendInfo = () => link?.send('info', { listen: s.listen, mic: s.micState });
-const sendState = () => link?.send('state', { tol: tracker.tol, target: s.target });
+const sendInfo = () => link?.send('info', { mic: s.micState, cam: s.camOn });
+const sendState = () => link?.send('state', { target: s.target, cam: s.camOn });
 
 function setTarget(note) {
   s.target = note;
   tracker.reset(note);
   graph.setTarget(performance.now(), note);
   piano?.setTarget(note);
-  $('target').textContent = note == null ? '–' : noteName(note, s.letters);
-  $('replay').disabled = note == null;
-  $('clear').disabled = note == null;
+  $('target').textContent = note == null ? '–' : noteName(note);
 }
-function setTolerance(v) {
-  tracker.tol = graph.tol = [10, 20, 35].includes(v) ? v : 20;
-  $('zone').style.left = `${50 - tracker.tol / 2}%`;
-  $('zone').style.width = `${tracker.tol}%`;
-}
-
 // --- Öğretmen: nota çalma
 let seqBase = 0;
+const down = new Set();
 function teacherOn(n, vel) {
   if (n < 21 || n > 108) return;
   if (ctx.state !== 'running') ctx.resume();
   link.send('note', { n, v: Math.round(vel * 100), q: ++seqBase }, { twice: true });
   synth.on(n, vel);
+  down.add(n);
+  mic.duck(true);
   if (n !== s.target) setTarget(n);
   piano.show(n);
   piano.mark(n, true);
@@ -207,6 +207,8 @@ function teacherOn(n, vel) {
 function teacherOff(n) {
   link.send('note', { n, v: 0, q: ++seqBase }, { twice: true });
   synth.off(n);
+  down.delete(n);
+  if (!down.size) mic.duck(false);
   piano.mark(n, false);
 }
 
@@ -291,7 +293,7 @@ function frame() {
     else if (s.target == null) word = s.role === 'teacher' ? 'Bir nota çal' : s.peer ? 'Öğretmenin nota çalacak' : 'Sesini deneyebilirsin';
     else word = s.role === 'teacher' ? 'Öğrencinin söylemesi bekleniyor' : 'Şimdi sen söyle';
   } else if (r.side === null) {
-    word = noteName(r.midi, s.letters);
+    word = noteName(r.midi);
     sub = `${r.cents >= 0 ? '+' : '−'}${Math.abs(Math.round(r.cents))} sent`;
     calm = false;
   } else {
@@ -306,7 +308,7 @@ function frame() {
   const active = !s.listening && r.mode !== 'idle';
   put('word', word);
   put('amount', sub);
-  put('sung', active ? noteName(r.midi, s.letters) : '–');
+  put('sung', active ? noteName(r.midi) : '–');
   if (shown.side !== side) $('verdict').dataset.side = shown.side = side;
   if (shown.calm !== calm) $('word').classList.toggle('calm', (shown.calm = calm));
   const n = $('needle').style;
@@ -336,28 +338,35 @@ const MIC_TEXT = {
   blocked: ['Mikrofon izni verilmedi. Tarayıcının adres çubuğundan izin verip tekrar dene.', 'Öğrenci mikrofon izni vermedi.'],
   unsupported: ['Bu tarayıcı mikrofonu açamıyor. Linki Safari ya da Chrome’da aç.', 'Öğrencinin tarayıcısı mikrofonu açamıyor; linki Safari ya da Chrome’da açmalı.'],
   missing: ['Mikrofon bulunamadı. Bir mikrofon takıp tekrar dene.', 'Öğrencinin cihazında mikrofon bulunamadı.'],
-  busy: ['Mikrofon açılamadı. Başka bir uygulama kullanıyor olabilir.', 'Öğrencinin mikrofonu açılamadı; başka bir uygulama kullanıyor olabilir.'],
-  interrupted: ['Mikrofonu başka bir uygulama kullanıyor. Görüntülü görüşme bu cihazdaysa onu başka cihaza al.', 'Öğrencinin mikrofonunu başka bir uygulama kullanıyor (görüntülü görüşme aynı cihazda olabilir).'],
+  busy: ['Mikrofon açılamadı. Meet gibi başka bir uygulama açıksa kapatıp tekrar dene.', 'Öğrencinin mikrofonu açılamadı; Meet gibi başka bir uygulama açıksa kapatmalı.'],
+  interrupted: ['Mikrofonu başka bir uygulama kullanıyor. Meet açıksa kapat.', 'Öğrencinin mikrofonunu başka bir uygulama kullanıyor; Meet açıksa kapatmalı.'],
 };
 function micState(state) {
   s.micState = state;
-  sendInfo();
+  if (s.role === 'student') sendInfo();
   notices();
 }
 function notices() {
   let text = '';
   let action = null;
   const bad = MIC_TEXT[s.micState];
+  const badPeer = MIC_TEXT[s.micPeer];
+  const noCall = s.peer && s.path && !s.path.direct && Date.now() - s.metAt > 13000;
   if (s.block) {
     text = s.block;
     if (s.replaced) action = ['Burada kullan', () => location.reload()];
   } else if (ctx && ctx.state !== 'running') {
     text = 'Ses duraklatıldı.';
     action = ['Sesi aç', wake];
+  } else if (s.silent) {
+    text = 'Karşı tarafın sesi kapalı.';
+    action = ['Sesi aç', playVoice];
   } else if (bad) {
-    text = bad[s.role === 'student' ? 0 : 1];
-    if (s.role === 'student' && s.micState !== 'unsupported') action = ['Tekrar dene', () => { wake(); mic.start(); }];
-  }
+    text = bad[0];
+    if (s.micState !== 'unsupported') action = ['Tekrar dene', () => { wake(); startMic(); }];
+  } else if (badPeer) text = badPeer[1];
+  else if (noCall) text = 'Bu ağda sesli görüşme kurulamadı. Nota ve grafik çalışıyor; konuşmak için Meet’i kullanın.';
+  else if (s.camError) text = s.camError;
   const el = $('notice');
   el.hidden = !text;
   el.firstElementChild.textContent = text;
@@ -381,7 +390,7 @@ async function share() {
   }
 }
 function flash(text) {
-  for (const [id, normal] of [['share', 'Davet linkini kopyala'], ['room-code', s.code]]) {
+  for (const [id, normal] of [['share', 'Davet linkini kopyala'], ['room-code', 'Davet linki']]) {
     $(id).textContent = text;
     setTimeout(() => ($(id).textContent = normal), 1600);
   }
@@ -389,75 +398,88 @@ function flash(text) {
 $('share').onclick = share;
 $('room-code').onclick = share;
 
-let replayTimer;
-$('replay').onclick = () => {
-  const n = s.target;
-  if (n == null) return;
-  if (ctx.state !== 'running') ctx.resume();
-  clearTimeout(replayTimer);
-  if (s.role === 'teacher') {
-    teacherOn(n, 0.8);
-    replayTimer = setTimeout(() => teacherOff(n), 1500);
-  } else {
-    synth.on(n, 0.8);
-    replayTimer = setTimeout(() => synth.off(n), 1500);
-  }
-};
-$('clear').onclick = () => {
-  setTarget(null);
-  sendState();
-};
-
 async function startMidi() {
-  if (!midiSupported()) return alert('MIDI klavye için bu sayfayı bilgisayarda Chrome, Edge ya da Firefox ile aç.');
+  if (!midiSupported()) return;
   try {
     await connectMidi({
       onDown: teacherOn,
       onUp: teacherOff,
-      onDevices: (names) => ($('midi').textContent = names.length ? `MIDI: ${names[0]}` : 'MIDI klavyeyi tak'),
+      onDevices: (names) => ($('midi').textContent = names.length ? `MIDI: ${names[0]}` : ''),
     });
-    $('midi').disabled = true;
-  } catch {
-    $('midi').textContent = 'MIDI izni verilmedi';
-  }
+  } catch {} // izin yoksa ekran piyanosu kullanılır
 }
-$('midi').onclick = startMidi;
 
-$('open-settings').onclick = () => $('settings').showModal();
-document.querySelectorAll('input[name=tol]').forEach((r) => r.addEventListener('change', () => {
-  setTolerance(+r.value);
-  store.set('tol', r.value);
-  sendState();
-}));
-function setListen(mode) {
-  s.listen = mode;
-  setRadio('room-listen', mode);
-  listenHint();
-  if (s.role === 'student') {
-    store.set('listen', mode);
-    sendInfo();
+// ---------------------------------------------------------------- Görüşme
+
+let voiceTrack = null;
+let camera = null;
+
+function startMic() {
+  // Öğretmen konuşuyor: yankı bastırma açık. Öğrenci kulaklıklıysa sesi hiç işlenmeden gider.
+  return mic.start(s.role === 'teacher' ? { echo: true, gain: true } : { echo: s.listen === 'speaker', gain: false });
+}
+function sendVoice(track) {
+  voiceTrack = track;
+  link?.setTrack('audio', s.micOn ? track : null);
+}
+$('mic-btn').onclick = () => {
+  s.micOn = !s.micOn;
+  $('mic-btn').setAttribute('aria-pressed', s.micOn);
+  link.setTrack('audio', s.micOn ? voiceTrack : null);
+};
+
+$('cam-btn').onclick = async () => {
+  const btn = $('cam-btn');
+  btn.disabled = true;
+  s.camError = '';
+  if (camera) {
+    camera.getTracks().forEach((t) => t.stop());
+    camera = null;
+  } else {
+    try {
+      camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } });
+    } catch (e) {
+      s.camError = e.name === 'NotAllowedError' ? 'Kamera izni verilmedi. Tarayıcının adres çubuğundan izin verebilirsin.' : 'Kamera açılamadı.';
+    }
   }
+  s.camOn = !!camera;
+  $('self').srcObject = camera;
+  link.setTrack('video', camera?.getVideoTracks()[0] || null);
+  link.send('cam', s.camOn ? 1 : 0);
+  btn.setAttribute('aria-pressed', s.camOn);
+  btn.disabled = false;
+  videos();
+  notices();
+};
+
+function onMedia(tracks) {
+  const of = (kind) => new MediaStream(tracks.filter((t) => t.kind === kind));
+  $('remote').srcObject = of('video');
+  $('voice').srcObject = of('audio');
+  playVoice();
 }
-function listenHint() {
-  const t = s.role === 'teacher';
-  $('room-listen-legend').textContent = t ? 'Öğrenci notayı nereden duyuyor?' : 'Notayı nereden duyuyorsun?';
-  $('room-listen-hint').textContent = !t ? LISTEN_HINT[s.listen] : s.listen === 'headphones' ? 'Nota çalarken de ölçüm yapılır.' : 'Mikrofon notayı duymasın diye, ölçüm nota susunca başlar.';
+function playVoice() {
+  $('voice').play().then(() => (s.silent = false), (e) => e.name === 'NotAllowedError' && (s.silent = true)).then(notices);
+  $('remote').play().catch(() => {});
 }
-document.querySelectorAll('input[name=room-listen]').forEach((r) => r.addEventListener('change', () => {
-  setListen(r.value);
-  if (s.role === 'teacher') link.send('listen', r.value);
-}));
-$('volume').addEventListener('input', () => {
-  synth.volume = +$('volume').value;
-  store.set('volume', $('volume').value);
-});
-document.querySelectorAll('input[name=names]').forEach((r) => r.addEventListener('change', () => {
-  s.letters = r.value === 'abc';
-  store.set('names', r.value);
-  graph.letters = s.letters;
-  piano?.setNames(s.letters);
-  if (s.target != null) $('target').textContent = noteName(s.target, s.letters);
-}));
+function videos() {
+  $('remote').hidden = !s.peerCam;
+  $('self').hidden = !s.camOn;
+  $('videos').hidden = !s.peerCam && !s.camOn;
+  if (s.peerCam) $('remote').play().catch(() => {});
+}
+
+// Öğrenci: ders sırasında kulaklık takar ya da çıkarırsa
+function phonesLabel() {
+  const on = s.listen === 'headphones';
+  $('phones').textContent = on ? 'Kulaklık takılı' : 'Kulaklık takılı değil';
+}
+$('phones').onclick = () => {
+  s.listen = s.listen === 'headphones' ? 'speaker' : 'headphones';
+  store.set('listen', s.listen);
+  phonesLabel();
+  startMic(); // yankı bastırma ayarı değişti
+};
 
 // ---------------------------------------------------------------- Yaşam döngüsü
 
@@ -471,7 +493,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !s.role) return;
   wake();
   keepAwake();
-  if (s.role === 'student' && s.micState === 'interrupted') mic.start();
+  if (s.micState === 'interrupted') startMic();
 });
 document.addEventListener('pointerdown', () => ctx && ctx.state !== 'running' && wake(), { capture: true });
 addEventListener('pagehide', () => link?.close());

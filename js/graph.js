@@ -13,7 +13,6 @@ export class Graph {
     this.center = 64;
     this.half = 4.5;
     this.tol = 20;
-    this.letters = false;
     new ResizeObserver(() => this.resize()).observe(canvas);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.colors());
     this.colors();
@@ -107,7 +106,7 @@ export class Graph {
       g.globalAlpha = 1;
       if (y > 9 && y < h - 9 && m !== target && (row > 17 || !isBlack(m)) && (target == null || Math.abs(y - Y(target)) > 15)) {
         g.fillStyle = col.muted;
-        g.fillText(noteName(m, this.letters), left - 8, y);
+        g.fillText(noteName(m), left - 8, y);
       }
     }
 
@@ -127,7 +126,7 @@ export class Graph {
     if (target != null) {
       g.fillStyle = col.good;
       g.font = this.font.replace('500 13px', '700 15px');
-      g.fillText(noteName(target, this.letters), left - 8, Y(target));
+      g.fillText(noteName(target), left - 8, Y(target));
     }
 
     // Ses izi
