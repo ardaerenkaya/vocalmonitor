@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vokal Monitör</title>
+<meta name="description" content="Öğretmen ve öğrenci için canlı ses perdesi takibi">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F2F1F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15131F" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234B3FA8'/%3E%3Cpath d='M5 16h22' stroke='%238FE3B8' stroke-width='7' opacity='.55'/%3E%3Cpath d='M5 21c5 0 5-9 11-7s6 2 11 2' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="js/app.js">
+</head>
+<body>
+
+<main id="home" class="home">
+  <h1>Vokal Monitör</h1>
+
+  <form id="join" class="panel" autocomplete="off">
+    <h2>Derse katıl</h2>
+    <label id="code-field">Oda kodu
+      <input id="code" class="code" maxlength="9" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="ABC234">
+    </label>
+    <label>Adın <small>(isteğe bağlı)</small>
+      <input id="name" maxlength="30" autocomplete="given-name" enterkeyhint="go">
+    </label>
+    <fieldset>
+      <legend>Notayı nereden duyacaksın?</legend>
+      <div class="seg">
+        <label><input type="radio" name="listen" value="headphones"><span>Kulaklık</span></label>
+        <label><input type="radio" name="listen" value="speaker" checked><span>Hoparlör</span></label>
+      </div>
+      <p class="hint" id="listen-hint"></p>
+    </fieldset>
+    <p id="join-error" class="error" role="alert" hidden></p>
+    <button class="primary">Derse katıl</button>
+    <p class="hint">Mikrofon izni istendiğinde “İzin ver”e dokun. Sesin kaydedilmez ve gönderilmez; yalnızca perde bilgisi iletilir.</p>
+  </form>
+
+  <section id="host" class="panel">
+    <h2>Öğretmen</h2>
+    <p id="host-text">Oda oluştur, linki öğrencine gönder.</p>
+    <button id="create" class="primary">Oda oluştur</button>
+  </section>
+</main>
+
+<main id="room" class="room" hidden>
+  <header>
+    <button id="room-code" class="chip" title="Davet linkini kopyala"></button>
+    <p id="status" class="status" role="status"></p>
+    <button id="open-settings" class="plain">Ayarlar</button>
+  </header>
+
+  <p id="notice" class="notice" role="alert" hidden><span></span><button class="plain" hidden></button></p>
+
+  <section id="verdict" class="verdict" data-side="none">
+    <dl class="target"><dt>Hedef</dt><dd id="target">–</dd></dl>
+    <div class="result">
+      <strong id="word"></strong>
+      <span id="amount"></span>
+    </div>
+    <dl class="sung"><dt>Söylenen</dt><dd id="sung">–</dd></dl>
+    <div class="meter" aria-hidden="true">
+      <span>pes</span>
+      <div class="track"><i id="zone"></i><b id="needle"></b></div>
+      <span>tiz</span>
+    </div>
+  </section>
+
+  <section class="stage">
+    <canvas id="graph" role="img" aria-label="Söylenen sesin zamana göre grafiği"></canvas>
+    <div id="invite" class="invite" hidden>
+      <p>Öğrencin bu linkle ya da kodla katılabilir</p>
+      <output id="invite-code"></output>
+      <button id="share" class="primary">Davet linkini kopyala</button>
+    </div>
+  </section>
+
+  <footer>
+    <div class="bar">
+      <button id="replay" disabled>Tekrar çal</button>
+      <button id="clear" class="teacher" disabled>Hedefi kaldır</button>
+      <button id="midi" class="teacher">MIDI bağla</button>
+      <label class="level student">Mikrofon <span class="vu"><i id="vu"></i></span></label>
+    </div>
+    <div class="keys teacher">
+      <button id="oct-down" aria-label="Bir oktav aşağı">‹</button>
+      <div id="piano" class="piano"></div>
+      <button id="oct-up" aria-label="Bir oktav yukarı">›</button>
+    </div>
+  </footer>
+</main>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Ayarlar</h2>
+    <fieldset class="teacher">
+      <legend>“Tam tonda” sayılma aralığı</legend>
+      <div class="seg">
+        <label><input type="radio" name="tol" value="35"><span>±35 sent</span></label>
+        <label><input type="radio" name="tol" value="20" checked><span>±20 sent</span></label>
+        <label><input type="radio" name="tol" value="10"><span>±10 sent</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend id="room-listen-legend">Notayı nereden duyuyorsun?</legend>
+      <div class="seg">
+        <label><input type="radio" name="room-listen" value="headphones"><span>Kulaklık</span></label>
+        <label><input type="radio" name="room-listen" value="speaker" checked><span>Hoparlör</span></label>
+      </div>
+      <p class="hint" id="room-listen-hint"></p>
+    </fieldset>
+    <label id="volume-label">Nota sesi (bu cihazda)
+      <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8">
+    </label>
+    <fieldset>
+      <legend>Nota adları</legend>
+      <div class="seg">
+        <label><input type="radio" name="names" value="sol" checked><span>Do Re Mi</span></label>
+        <label><input type="radio" name="names" value="abc"><span>C D E</span></label>
+      </div>
+    </fieldset>
+    <button class="primary">Tamam</button>
+  </form>
+</dialog>
+
+<noscript>Bu araç için JavaScript açık olmalı.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
