@@ -4,7 +4,7 @@
 
 ## Derste kullanım
 
-1. Öğretmen sayfayı açıp **Derse başla**’ya basar. Oda bu tarayıcıda hep aynı kalır; davet linki her derste ve her öğrencide geçerlidir.
+1. Öğretmen sayfayı açıp **Derse başla**’ya basar. Çıkan davet linkini öğrenciye gönderir; link o ders için geçerlidir.
 2. Öğrenci linki açar, kulaklığı olup olmadığını seçer, **Derse katıl**’a basar, mikrofona izin verir. Konuşma hemen başlar; kamera sağ üstteki düğmeyle açılır.
 3. Öğretmen nota ya da akor çalar; bu yeni sorudur. Ekrandaki piyano, bilgisayar klavyesi (A S D F G H J K L Ş İ beyaz, W E T Y U O P siyah tuşlar; Z / X kalın / ince sesler) ya da MIDI klavye kullanılabilir.
 4. Öğrenci sınırsız dener. Ekranda yeşil çizgi hedef, top kendi sesidir. Sesi yaklaşık yarım saniye tam tonda tutunca soru kapanır ve yeni soruya kadar hiçbir şey ölçülmez.
@@ -20,7 +20,8 @@ Soru kuralları:
 Bilinmesi gerekenler:
 
 - Araç kullanılırken **Meet kapalı olmalı**; iki görüşme mikrofonu paylaşamaz ve yankı yapar.
-- **Kablolu kulaklık** en iyi sonucu verir. Kulaklık yoksa yankı bastırma açılır; nota çalarken ve öğretmen konuşurken ölçüm durur.
+- **Kablolu kulaklık** en temiz sesi verir. Kulaklık seçili olsun olmasın, nota ya da öğretmen duyulurken ölçüm durur; hoparlörden çıkan ses cevap sayılmaz. Öğrenci notayı dinleyip sustuktan sonra söyler.
+- **Her derste yeni oda kodu** verilir; öğrenciye o dersin linki gönderilir. Ders sırasında sayfa yenilenirse “Derse devam et” aynı odaya döndürür (10 dakika içinde, aynı sekmede).
 - Nota çalınırken öğretmenin mikrofonu kısılır; piyano öğrenciye ikinci kez, gecikmeli gitmez.
 - Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
 - **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı.
@@ -31,7 +32,7 @@ Bilinmesi gerekenler:
 - Perde öğrencinin cihazında, ses ağa çıkmadan ölçülür (YIN, AudioWorklet). Ağ sesi bozsa da ölçüm etkilenmez.
 - Nota, perde, konuşma ve görüntü tek bir WebRTC bağlantısıyla doğrudan cihazdan cihaza gider; hiçbir yerde kaydedilmez.
 - Cihazlar birbirini herkese açık MQTT aracılarıyla (EMQX, HiveMQ, Mosquitto) bulur; içerik oda kodundan türetilen anahtarla şifrelenir. Aracılar kesintisizlik garantisi vermez (`js/link.js`, `BROKERS`).
-- Doğrudan bağlantıya izin vermeyen ağlarda nota ve grafik aracılar üzerinden sürer, **ses ve görüntü gelmez**. Bunun çözümü `js/link.js` içindeki `ICE` listesine bir TURN sunucusu eklemektir.
+- Doğrudan bağlantıya izin vermeyen ağlarda konuşma da aracılar üzerinden, sıkıştırılmış ve şifreli gider (`js/voice.js`); biraz daha gecikmelidir. Öğretmen ekranında “yedek hat” yazar. Yalnızca görüntü gelmez; onun için `js/link.js` içindeki `ICE` listesine bir TURN sunucusu gerekir.
 
 ## Piyano sesi
 

@@ -3,8 +3,8 @@
 //     türetilen anahtarla şifrelenir). Bu yol kurulur kurulmaz oda çalışmaya başlar.
 //  2) Arka planda cihazdan cihaza WebRTC veri kanalı açılır ve trafik oraya geçer.
 //     Görüşmenin sesi ve görüntüsü de aynı doğrudan bağlantıdan gider.
-//  3) Ağ doğrudan bağlantıya izin vermiyorsa nota ve grafik aracı yoluyla sürer;
-//     ses ve görüntü bu yola sığmaz (onun için ICE listesine bir TURN sunucusu gerekir).
+//  3) Ağ doğrudan bağlantıya izin vermiyorsa her şey aracı yoluyla sürer; konuşma da
+//     sıkıştırılıp oradan gider (voice.js). Yalnızca görüntü bu yola sığmaz.
 
 import { MqttLite } from './mqtt-lite.js';
 
@@ -15,6 +15,7 @@ const BROKERS = [
 ];
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const LOST_AFTER = 6000;
+const STREAMS = ['pitch', 'audio']; // sürekli akışlar
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // karışan 0/O, 1/I/L yok
 export const newCode = () => {
@@ -49,6 +50,7 @@ export class Link {
     this.inbox = Promise.resolve();
     this.outbox = Promise.resolve();
     this.rtcQueue = Promise.resolve();
+    this.earlyIce = []; // tekliften/yanıttan önce ulaşan adaylar
     this.start();
   }
 
@@ -105,7 +107,7 @@ export class Link {
       const s = JSON.stringify({ k: kind, d: data });
       if ((fast || twice) && this.fast.bufferedAmount < 16384) this.fast.send(s);
       if (!fast || twice) this.ctl.send(s);
-    } else this.relay(kind, data, { to: this.peer.epoch, single: kind === 'pitch' });
+    } else this.relay(kind, data, { to: this.peer.epoch, single: STREAMS.includes(kind) });
   }
 
   relay(kind, data, { to, topic = this.txTopic, single = false } = {}) {
@@ -119,7 +121,7 @@ export class Link {
         out.set(body, 12);
         // Sürekli akış, karşı tarafın en hızlı ulaştığı tek aracıdan; kalan her şey hepsinden.
         const list = single && this.bestBroker?.ready ? [this.bestBroker] : this.brokers;
-        for (const b of list) b.publish(topic, out);
+        for (const b of list) b.publish(topic, out, single);
       })
       .catch(() => {});
   }
@@ -159,7 +161,7 @@ export class Link {
       return;
     }
     if (e !== this.peer?.epoch) return;
-    if (k !== 'pitch') this.bestBroker = broker; // hepsinden gönderilenlerde ilk ulaşan = en hızlı
+    if (!STREAMS.includes(k)) this.bestBroker = broker; // hepsinden gönderilenlerde ilk ulaşan = en hızlı
     this.lastRx = Date.now();
     if (k === 'rtc') this.rtcQueue = this.rtcQueue.then(() => this.onSignal(d)).catch((err) => console.warn('rtc', err));
     else this.dispatch(k, d);
@@ -262,7 +264,7 @@ export class Link {
     try {
       const sid = rid();
       const pc = this.newPc(sid);
-      this.giveUp = setTimeout(() => pc === this.pc && !this.direct && this.rtcFailed(), 12000);
+      this.giveUp = setTimeout(() => pc === this.pc && !this.direct && this.rtcFailed(), 20000);
       pc.addTransceiver('audio');
       pc.addTransceiver('video');
       await this.attachMedia(pc);
@@ -277,13 +279,24 @@ export class Link {
     if (sdp?.type === 'offer') {
       const pc = this.newPc(sid);
       await pc.setRemoteDescription(sdp);
+      await this.flushIce(pc, sid);
       await this.attachMedia(pc);
       await pc.setLocalDescription(await pc.createAnswer());
       if (pc === this.pc && this.peer) this.relay('rtc', { sid, sdp: pc.localDescription.toJSON() }, { to: this.peer.epoch });
-    } else if (sid === this.sid && this.pc) {
-      if (sdp) await this.pc.setRemoteDescription(sdp);
-      else if (ice) await this.pc.addIceCandidate(ice);
+    } else if (sdp) {
+      const pc = this.pc;
+      if (!pc || sid !== this.sid) return;
+      await pc.setRemoteDescription(sdp);
+      await this.flushIce(pc, sid);
+    } else if (ice) {
+      if (this.pc?.remoteDescription && sid === this.sid) await this.pc.addIceCandidate(ice);
+      else this.earlyIce = [...this.earlyIce.slice(-60), { sid, ice }];
     }
+  }
+  async flushIce(pc, sid) {
+    const mine = this.earlyIce.filter((c) => c.sid === sid);
+    this.earlyIce = [];
+    for (const c of mine) await pc.addIceCandidate(c.ice);
   }
 
   rtcFailed() {

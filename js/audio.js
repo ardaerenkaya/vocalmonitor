@@ -1,5 +1,7 @@
 // Nota sesi (gerçek piyano kaydı, cihazda çalınır; ağdan ses taşınmaz) ve mikrofon girişi.
 
+import { loadVoice, lowpass } from './voice.js';
+
 const LOW = 36;
 const HIGH = 96;
 const STEP = 3; // kayıtlar üç yarım seste bir; aradakiler en fazla bir yarım ses kaydırılır
@@ -40,7 +42,11 @@ export class PianoSound {
     this.off(midi);
     let root = null;
     for (const m of this.tones.keys()) if (root === null || Math.abs(m - midi) < Math.abs(root - midi)) root = m;
-    if (root === null) return; // kayıtlar henüz inmedi
+    if (root === null) {
+      // Kayıtlar henüz inmedi; nota karşı cihazdan yine de duyuluyor olabilir
+      this.quietAt = performance.now() + 1500;
+      return;
+    }
     const { buffer, offset } = this.tones.get(root);
     const src = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 2 ** ((midi - root) / 12) });
     const g = new GainNode(this.ctx, { gain: 0.12 + 0.88 * vel ** 1.4 });
@@ -98,14 +104,16 @@ export function openAudio() {
 
 /**
  * Mikrofon. onTrack: karşıya gidecek ses; onFrame({hz, rms}): perde ölçümü (yalnızca öğrencide);
+ * onVoice(Int16Array): yedek ses hattı için 80 ms'lik parçalar;
  * onState('ok'|'blocked'|'unsupported'|'missing'|'busy'|'interrupted')
  */
 export class Mic {
-  constructor(ctx, { onFrame, onTrack, onState }) {
-    Object.assign(this, { ctx, onFrame, onTrack, onState });
+  constructor(ctx, { onFrame, onTrack, onState, onVoice }) {
+    Object.assign(this, { ctx, onFrame, onTrack, onState, onVoice });
   }
   /** echo: hoparlör kullanılıyorsa yankı bastırma gerekir; kulaklıkta ses hiç işlenmez. */
   async start({ echo, gain }) {
+    this.opts = { echo, gain };
     this.stop();
     const run = (this.run = {});
     if (!navigator.mediaDevices?.getUserMedia || !this.ctx.audioWorklet) return this.onState('unsupported');
@@ -117,6 +125,7 @@ export class Mic {
       });
       if (this.onFrame && !this.loaded) await this.ctx.audioWorklet.addModule(new URL('./pitch-worklet.js', import.meta.url));
       this.loaded = true;
+      await loadVoice(this.ctx);
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
       if (run !== this.run) return;
@@ -136,17 +145,24 @@ export class Mic {
       this.node.port.onmessage = (e) => this.onFrame(e.data);
       // Sessiz çıkış: bazı tarayıcılar bağlanmamış düğümü çalıştırmaz
       this.src.connect(this.node).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
+      this.tapFrom(this.src);
       this.onTrack(track);
     } else {
       this.fader = new GainNode(this.ctx);
       const out = new MediaStreamAudioDestinationNode(this.ctx, { channelCount: 1 });
       this.src.connect(this.fader).connect(out);
+      this.tapFrom(this.fader);
       this.onTrack(out.stream.getAudioTracks()[0]);
     }
     track.onmute = () => this.onState('interrupted');
     track.onunmute = () => this.onState('ok');
-    track.onended = () => this.onState('interrupted');
+    track.onended = () => this.start(this.opts); // kulaklık çıkarıldı: kalan mikrofonla sür
     this.onState(track.muted ? 'interrupted' : 'ok');
+  }
+  tapFrom(node) {
+    this.tap = new AudioWorkletNode(this.ctx, 'tap', { channelCount: 1, channelCountMode: 'explicit' });
+    this.tap.port.onmessage = (e) => this.onVoice(e.data);
+    node.connect(lowpass(this.ctx)).connect(lowpass(this.ctx)).connect(this.tap).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
   }
   /** Öğretmen nota çalarken mikrofonunu kıs: piyano öğrenciye bir de mikrofondan, gecikmeli gitmesin. */
   duck(on) {
@@ -162,10 +178,12 @@ export class Mic {
     this.run = null;
     this.src?.disconnect();
     this.node?.disconnect();
+    if (this.tap) this.tap.port.onmessage = null;
+    this.tap?.disconnect();
     this.stream?.getTracks().forEach((t) => {
       t.onmute = t.onunmute = t.onended = null;
       t.stop();
     });
-    this.src = this.node = this.fader = this.stream = null;
+    this.src = this.node = this.tap = this.fader = this.stream = null;
   }
 }

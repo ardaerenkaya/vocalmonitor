@@ -99,7 +99,9 @@ export class MqttLite {
     }
   }
 
-  publish(topic, bytes) {
+  /** live: hat tıkalıysa bekletme, at; geç kalan ses işe yaramaz */
+  publish(topic, bytes, live = false) {
+    if (live && this.ws?.bufferedAmount > 24000) return;
     if (this.ready && this.ws.readyState === 1) this.ws.send(packet(0x30, str(topic), bytes));
   }
 

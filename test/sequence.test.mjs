@@ -1,6 +1,7 @@
 // Çalıştır: node test/sequence.test.mjs
 import assert from 'node:assert/strict';
-import { Question } from '../js/sequence.js';
+import { Gate, Question } from '../js/sequence.js';
+import { VoiceSender, decode, encode } from '../js/voice.js';
 const H = 10.7;
 function run(notes, plan) { // plan: [midi|null, ms, vibrato sent]
   const q = new Question(notes); let t = 0;
@@ -26,3 +27,31 @@ is(run([60, 67], [[60, 900, 50], [67, 900, 50]]), 2, true); // geniş vibrato
 { const q = new Question([60, 64]); assert.ok(q.early(64)); assert.ok(!q.early(60.5)); assert.ok(q.unpack([1, 0, 0])); assert.ok(!q.unpack([1, 0, 0])); is(q, 1, false); }
 assert.equal(new Question([]).open, false);
 console.log('ok   soru akışı: sınırsız deneme, kilitlenme, 1-4 ses');
+
+{ // Hoparlörden dönen nota ve kuyruğu ölçülmez; sonra söylenen ölçülür
+  const g = new Gate(); const at = (t, loud, voiced) => g.push(t, loud, voiced);
+  assert.ok(at(0, false, true));
+  for (let t = 10; t < 1000; t += 10) assert.ok(!at(t, true, true));
+  for (let t = 1000; t < 1300; t += 10) assert.ok(!at(t, false, true)); // kuyruk
+  for (let t = 1300; t < 1370; t += 10) assert.ok(!at(t, false, false));
+  at(1390, false, false); assert.ok(at(1400, false, true)); // nefes, sonra şarkı
+  at(2000, true, true); assert.ok(!at(2500, false, true)); assert.ok(at(2650, false, true)); // ara vermeden söyleyen de ölçülür
+}
+console.log('ok   yankı kapısı');
+{ // Yedek ses hattı: kodla-çöz sadakati ve sessizlikte susma
+  const pcm = Int16Array.from({ length: 16000 }, (_, i) => 8000 * Math.sin((i * 2 * Math.PI * 220) / 16000) + 2000 * Math.sin((i * 2 * Math.PI * 1800) / 16000));
+  const st = { value: 0, index: 0 }; let err = 0, sig = 0;
+  for (let k = 0; k + 1280 <= pcm.length; k += 1280) {
+    const a = pcm.subarray(k, k + 1280), b = decode(encode(a, st));
+    assert.equal(b.length, 1280);
+    if (k) a.forEach((x, i) => { sig += x * x; err += (x - b[i]) ** 2; });
+  }
+  const snr = 10 * Math.log10(sig / err); assert.ok(snr > 20, `SNR ${snr}`);
+  const sent = []; const v = new VoiceSender((d) => sent.push(d)); const hush = new Int16Array(1280);
+  for (let i = 0; i < 20; i++) v.push(hush);
+  assert.equal(sent.length, 0);
+  v.push(pcm.subarray(0, 1280)); assert.equal(sent.length, 2); // kelimenin başı da gider
+  for (let i = 0; i < 20; i++) v.push(hush);
+  assert.equal(sent.length, 10); assert.equal(sent.at(-1).z, 1);
+  console.log(`ok   yedek ses kodlaması (${snr.toFixed(0)} dB)`);
+}

@@ -49,6 +49,10 @@ export class Question {
     else this.held = true;
     return true;
   }
+  /** Araya nota ya da öğretmen girdi; o ana kadar tutulan ses sayılmaz. */
+  cut() {
+    this.win = [];
+  }
   /** Ses yeterince uzun ve düzgün tutulduysa ortalama perdesi, yoksa null */
   steady() {
     const w = this.win;
@@ -91,5 +95,32 @@ export class Talk {
     }
     // Tek bir tıkırtı konuşma sayılmasın
     return now < this.until && this.until - 700 - this.since > 100;
+  }
+}
+
+const ECHO_MS = 150;
+const BREATH_MS = 80;
+const TAIL_MS = 600;
+/**
+ * Cihazdan çıkan sesin (nota, öğretmen) mikrofona dönüp cevap sayılmasını önler. O ses sürerken
+ * kapalıdır; bittikten sonra da hemen açılmaz: önce kısa bir sessizlik ya da kuyruğun sönmesi beklenir.
+ */
+export class Gate {
+  constructor() {
+    this.blockedAt = -Infinity;
+    this.open = true;
+    this.quiet = null;
+  }
+  /** loud: cihazdan ses çıkıyor; voiced: mikrofonda perdeli ses var. Ölçülebilirse true. */
+  push(now, loud, voiced) {
+    if (loud) {
+      this.blockedAt = now;
+      this.open = false;
+      this.quiet = null;
+    } else if (!this.open && now - this.blockedAt >= ECHO_MS) {
+      this.quiet = voiced ? null : (this.quiet ?? now);
+      this.open = (this.quiet !== null && now - this.quiet >= BREATH_MS) || now - this.blockedAt >= TAIL_MS;
+    }
+    return this.open;
   }
 }

@@ -66,6 +66,11 @@ export class Listener {
     this.n++;
     if (this.n > 12) this.last = { cents: this.sum / this.n };
   }
+  /** Araya nota ya da öğretmen girdi: yarım kalan ses sayılmasın, son deneme bilgisi kalsın. */
+  cut() {
+    this.win = [];
+    this.live = null;
+  }
   /** {mode: 'live'|'last'|'idle', cents, midi} */
   read(now) {
     if (this.live && now - this.live.t <= KEEP_MS + this.patience) return { mode: 'live', ...this.live };
