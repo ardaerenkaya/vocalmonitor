@@ -14,13 +14,13 @@ Soru kuralları:
 - **Akor:** Birlikte basılan (ya da birlikte tutulan) 2–6 nota tek sorudur; kalından inceye söylenir, her ses doğru olunca sıradakine geçilir. Fareyle akor için Shift basılı tutulur.
 - **İpucu:** Soru açıkken sorudaki notaları yeniden çalmak soruyu değiştirmez. Öğrenci de “Tekrar dinle”ye basabilir.
 - **Başka nota çalmak** ya da “Soruyu geç” açık soruyu bırakır. Soru doğru bilindikten sonra çalınan her nota yeni sorudur.
-- Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur. “Tam tonda” payı ±30 senttir (`js/music.js`, `TOLERANCE`).
+- Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur. “Tam tonda” payı ±40 senttir (`js/music.js`, `TOLERANCE`).
 - Konuşma nota sayılmaz: yalnızca bir yerde duran ses gösterilir. Öğretmen konuşurken öğrencide ses dalgası görünür.
 
 Bilinmesi gerekenler:
 
 - Araç kullanılırken **Meet kapalı olmalı**; iki görüşme mikrofonu paylaşamaz ve yankı yapar.
-- **Kablolu kulaklık** en temiz sesi verir. Kulaklık seçili olsun olmasın, nota ya da öğretmen duyulurken ölçüm durur; hoparlörden çıkan ses cevap sayılmaz. Öğrenci notayı dinleyip sustuktan sonra söyler.
+- **Kablolu kulaklık** en temiz sesi verir. Kulaklık seçili olsun olmasın hoparlörden dönen nota ya da öğretmen sesi cevap sayılmaz (`js/sequence.js`, `Gate`). Öğrencinin sesi mikrofona notadan belirgin güçlü geliyorsa nota sürerken de ölçülür.
 - **Her derste yeni oda kodu** verilir; öğrenciye o dersin linki gönderilir. Ders sırasında sayfa yenilenirse “Derse devam et” aynı odaya döndürür (10 dakika içinde, aynı sekmede).
 - Nota çalınırken öğretmenin mikrofonu kısılır; piyano öğrenciye ikinci kez, gecikmeli gitmez.
 - Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
@@ -31,8 +31,8 @@ Bilinmesi gerekenler:
 - Notanın sesi ağdan gönderilmez; yalnızca “La4 çalındı” bilgisi gider, ses öğrencinin cihazında üretilir.
 - Perde öğrencinin cihazında, ses ağa çıkmadan ölçülür (YIN, AudioWorklet). Ağ sesi bozsa da ölçüm etkilenmez.
 - Nota, perde, konuşma ve görüntü tek bir WebRTC bağlantısıyla doğrudan cihazdan cihaza gider; hiçbir yerde kaydedilmez.
-- Cihazlar birbirini herkese açık MQTT aracılarıyla (EMQX, HiveMQ, Mosquitto) bulur; içerik oda kodundan türetilen anahtarla şifrelenir. Aracılar kesintisizlik garantisi vermez (`js/link.js`, `BROKERS`).
-- Doğrudan bağlantıya izin vermeyen ağlarda konuşma da aracılar üzerinden, sıkıştırılmış ve şifreli gider (`js/voice.js`); biraz daha gecikmelidir. Öğretmen ekranında “yedek hat” yazar. Yalnızca görüntü gelmez; onun için `js/link.js` içindeki `ICE` listesine bir TURN sunucusu gerekir.
+- Cihazlar birbirini herkese açık MQTT aracılarıyla (EMQX, HiveMQ, Mosquitto) bulur; içerik oda kodundan türetilen anahtarla, ses/görüntü/ölçüm akışı ayrıca her bağlantıda yenilenen ortak bir anahtarla (ECDH) şifrelenir. Aracılar kesintisizlik garantisi vermez (`js/link.js`, `BROKERS`).
+- Doğrudan bağlantıya izin vermeyen ağlarda konuşma (`js/voice.js`) ve kamera (`js/relay-video.js`, 320 piksel, ~12 kare/sn) da aracılar üzerinden, sıkıştırılmış ve şifreli gider. Öğretmen ekranında “yedek hat” yazar. EMQX saniyede ~10 paketten fazlasını attığı için akışlar tek pakette toplanır (`BROKERS`, `gap`). Tam kalite görüntü için `ICE` listesine bir TURN sunucusu eklenebilir.
 
 ## Piyano sesi
 

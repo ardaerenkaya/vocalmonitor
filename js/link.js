@@ -8,14 +8,16 @@
 
 import { MqttLite } from './mqtt-lite.js';
 
+// Akışlar (ses, görüntü, ölçüm) listede önce gelen ve iki tarafın da ulaştığı aracıdan gider.
+// gap: akış paketleri arasındaki en kısa süre. EMQX saniyede ~10 paketten fazlasını sessizce atar.
 const BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt',
-  'wss://test.mosquitto.org:8081/mqtt',
+  { url: 'wss://broker.hivemq.com:8884/mqtt', gap: 40 },
+  { url: 'wss://broker.emqx.io:8084/mqtt', gap: 135 },
+  { url: 'wss://test.mosquitto.org:8081/mqtt', gap: 135 },
 ];
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const LOST_AFTER = 6000;
-const STREAMS = ['pitch', 'audio']; // sürekli akışlar
+const STREAMS = ['pitch', 'audio', 'video', 'vfb']; // sürekli akışlar; tek pakette toplanır
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // karışan 0/O, 1/I/L yok
 export const newCode = () => {
@@ -60,17 +62,20 @@ export class Link {
       await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 100000, salt: new TextEncoder().encode('vokal-monitor-1') }, raw, 384),
     );
     this.key = await crypto.subtle.importKey('raw', bits.slice(16), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    this.pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    this.pk = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', this.pair.publicKey))));
     const base = 'vkm1/' + [...bits.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
     if (this.dead) return;
     this.rxTopic = `${base}/${this.host ? 't' : 's'}`;
     this.txTopic = `${base}/${this.host ? 's' : 't'}`;
-    this.brokers = BROKERS.map((url) => {
+    this.brokers = BROKERS.map(({ url, gap }) => {
       const b = new MqttLite({
         url,
         topic: this.rxTopic,
         onReady: () => this.announce(),
         onMessage: (bytes) => (this.inbox = this.inbox.then(() => this.receive(bytes, b)).catch(() => {})),
       });
+      b.gap = gap;
       return b;
     });
     this.timer = setInterval(() => this.tick(), 1000);
@@ -83,6 +88,16 @@ export class Link {
     return this.fast?.readyState === 'open' && this.ctl?.readyState === 'open';
   }
 
+  /**
+   * Oda kodu kısadır; akışı kaydeden biri kodu deneyerek bulabilir. Ses, görüntü ve ölçüm bu yüzden
+   * her bağlantıda yeniden üretilen ve hiç gönderilmeyen ortak bir anahtarla (ECDH) şifrelenir.
+   */
+  async agree(pk) {
+    const theirs = await crypto.subtle.importKey('raw', Uint8Array.from(atob(pk), (c) => c.charCodeAt(0)), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const secret = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, this.pair.privateKey, 256);
+    return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+
   announce() {
     if (this.host) {
       this.relay('host', { born: this.born }, { topic: this.rxTopic }); // aynı odayı açmış başka sekme varsa
@@ -90,7 +105,7 @@ export class Link {
     } else if (!this.peer) this.hello();
   }
   hello() {
-    this.relay('hello', { id: this.id, name: this.name });
+    this.relay('hello', { id: this.id, name: this.name, pk: this.pk });
   }
 
   tick() {
@@ -107,30 +122,55 @@ export class Link {
       const s = JSON.stringify({ k: kind, d: data });
       if ((fast || twice) && this.fast.bufferedAmount < 16384) this.fast.send(s);
       if (!fast || twice) this.ctl.send(s);
-    } else this.relay(kind, data, { to: this.peer.epoch, single: STREAMS.includes(kind) });
+    } else if (STREAMS.includes(kind)) this.stream(kind, data);
+    else this.relay(kind, data, { to: this.peer.epoch });
   }
 
-  relay(kind, data, { to, topic = this.txTopic, single = false } = {}) {
+  /** Akış parçalarını biriktirip aracının kaldıracağı sıklıkta tek paket olarak yollar. */
+  stream(kind, data) {
+    const b = this.streamBroker();
+    if (!b) return;
+    // Hat tıkanıyorsa önce görüntüden vazgeç
+    if (kind === 'video' && b.ws.bufferedAmount > 12000) return;
+    (this.mix ??= []).push([kind, data]);
+    const flush = () => {
+      clearTimeout(this.mixTimer);
+      this.mixTimer = null;
+      const mix = this.mix;
+      this.mix = null;
+      this.mixAt = performance.now();
+      if (mix && this.peer) this.relay('mix', mix, { to: this.peer.epoch, via: this.streamBroker() });
+    };
+    const wait = (this.mixAt || 0) + b.gap - performance.now();
+    if (wait <= 0) flush();
+    else this.mixTimer ??= setTimeout(flush, wait);
+  }
+  streamBroker() {
+    return this.brokers.find((b) => b.ready && Date.now() - (b.heardAt || 0) < 6000) || (this.firstBroker?.ready ? this.firstBroker : this.brokers.find((b) => b.ready));
+  }
+
+  relay(kind, data, { to, topic = this.txTopic, via } = {}) {
     const text = JSON.stringify({ e: this.epoch, n: this.count++, to, k: kind, d: data });
     this.outbox = this.outbox
       .then(async () => {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, new TextEncoder().encode(text)));
+        const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, via ? this.session : this.key, new TextEncoder().encode(text)));
         const out = new Uint8Array(12 + body.length);
         out.set(iv);
         out.set(body, 12);
-        // Sürekli akış, karşı tarafın en hızlı ulaştığı tek aracıdan; kalan her şey hepsinden.
-        const list = single && this.bestBroker?.ready ? [this.bestBroker] : this.brokers;
-        for (const b of list) b.publish(topic, out, single);
+        // Akış tek aracıdan; kalan her şey hepsinden (biri düşerse öbürü ulaştırır)
+        for (const b of via ? [via] : this.brokers) b.publish(topic, out, !!via);
       })
       .catch(() => {});
   }
 
   // --- alma ---
   async receive(bytes, broker) {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, this.key, bytes.slice(12));
+    const open = (key) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    const plain = await open(this.key).catch(() => open(this.session));
     const { e, n, to, k, d } = JSON.parse(new TextDecoder().decode(plain));
     if (this.dead || e === this.epoch || (to && to !== this.epoch)) return;
+    if (e === this.peer?.epoch) broker.heardAt = Date.now();
     const tag = `${e}:${n}`;
     if (this.seen.has(tag)) return;
     this.seen.add(tag);
@@ -156,23 +196,25 @@ export class Link {
     if (k === 'accept') {
       if (this.peer?.epoch === e) return;
       if (this.peer) this.drop();
-      this.bestBroker = broker;
+      this.session = await this.agree(d.pk);
+      this.firstBroker = broker;
       this.meet({ epoch: e });
       return;
     }
     if (e !== this.peer?.epoch) return;
-    if (!STREAMS.includes(k)) this.bestBroker = broker; // hepsinden gönderilenlerde ilk ulaşan = en hızlı
     this.lastRx = Date.now();
     if (k === 'rtc') this.rtcQueue = this.rtcQueue.then(() => this.onSignal(d)).catch((err) => console.warn('rtc', err));
+    else if (k === 'mix') for (const [kind, data] of d) this.dispatch(kind, data);
     else this.dispatch(k, d);
   }
 
-  admit(epoch, { id, name }, broker) {
-    if (this.peer?.epoch === epoch) return this.relay('accept', {}, { to: epoch });
+  async admit(epoch, { id, name, pk }, broker) {
+    if (this.peer?.epoch === epoch) return this.relay('accept', { pk: this.pk }, { to: epoch });
     if (this.peer && this.peer.id !== id) return this.relay('full', {}, { to: epoch });
     if (this.peer) this.drop();
-    this.bestBroker = broker;
-    this.relay('accept', {}, { to: epoch });
+    this.session = await this.agree(pk);
+    this.firstBroker = broker;
+    this.relay('accept', { pk: this.pk }, { to: epoch });
     this.meet({ epoch, id, name: String(name || '').slice(0, 30) });
     this.attempt = 0;
     this.offer();

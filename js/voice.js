@@ -1,6 +1,8 @@
 // Yedek ses hattı. Ağ cihazdan cihaza bağlantıya izin vermiyorsa konuşma, notaların gittiği
 // şifreli aracı yolundan taşınır: 16 kHz, IMA ADPCM (saniyede 8 KB, her tarayıcıda çalışır).
 
+import { PitchDetector } from './pitch-worklet.js';
+
 const STEPS = [7];
 while (STEPS.length < 89) STEPS.push(Math.min(32767, Math.max(STEPS.at(-1) + 1, Math.round(7 * 1.1 ** STEPS.length))));
 const INDEX = [-1, -1, -1, -1, 2, 4, 6, 8];
@@ -78,8 +80,9 @@ export const lowpass = (ctx) => new BiquadFilterNode(ctx, { type: 'lowpass', fre
 export class FarVoice {
   constructor(ctx) {
     this.ctx = ctx;
-    this.meter = new AnalyserNode(ctx, { fftSize: 2048 });
-    this.scratch = new Float32Array(2048);
+    this.meter = new AnalyserNode(ctx, { fftSize: 8192 });
+    this.scratch = new Float32Array(8192);
+    this.detector = new PitchDetector(ctx.sampleRate);
     loadVoice(ctx).then(() => {
       this.node = new AudioWorkletNode(ctx, 'play', { numberOfInputs: 0, outputChannelCount: [1] });
       const smooth = lowpass(ctx);
@@ -103,6 +106,12 @@ export class FarVoice {
   }
   level() {
     this.meter.getFloatTimeDomainData(this.scratch);
-    return Math.sqrt(this.scratch.reduce((s, x) => s + x * x, 0) / 2048);
+    return Math.sqrt(this.scratch.subarray(-2048).reduce((s, x) => s + x * x, 0) / 2048);
+  }
+  /** Şu an çalınan sesin perdesi (Hz) ya da 0 */
+  pitch() {
+    if (this.level() < 0.005) return 0;
+    this.detector.push(this.scratch.subarray(-this.detector.N));
+    return this.detector.detect();
   }
 }

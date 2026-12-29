@@ -1,10 +1,12 @@
 // Bir soru: tek nota ya da kalından inceye söylenecek akor. Deneme sınırsızdır; her ses
-// tam tonda bir süre tutulunca geçilir, hepsi bitince soru kapanır ve artık ölçülmez.
+// tam tonda toplam yarım saniye kadar duyulunca geçilir, hepsi bitince soru kapanır ve artık ölçülmez.
 // Kararı öğrencinin cihazı verir, öğretmene yalnızca sonuç gider; iki ekran ayrışmaz.
 
 import { TOLERANCE, deviation } from './music.js';
 
-const HOLD_MS = 450;
+const SMOOTH_MS = 200; // vibratoyu düzleyen pencere
+const IN_TUNE_MS = 220; // toplam bu kadar tam tonda kalınca doğru
+const MEMORY_MS = 1500; // kısa kopmalar ve dalgalanmalar baştan başlatmasın
 const LEAVE = 0.8; // yarım ses: bundan fazla uzaklaşınca sıradakine geçilir
 const PAUSE_MS = 150;
 
@@ -15,6 +17,7 @@ export class Question {
     this.held = false; // sırası gelen ses tutturuldu, hâlâ söyleniyor
     this.complete = false;
     this.win = [];
+    this.good = []; // tam tonda geçen anlar
     this.lastT = -Infinity;
   }
   get open() {
@@ -32,31 +35,35 @@ export class Question {
     const w = this.win;
     if (gap > PAUSE_MS) w.length = 0;
     w.push({ t, midi });
-    while (w[0].t < t - HOLD_MS) w.shift();
+    while (w[0].t < t - SMOOTH_MS) w.shift();
 
     if (this.held) {
       const moved = w.length >= 4 && w.slice(-4).every((p) => Math.abs(p.midi - this.anchor) > LEAVE);
       if (gap <= PAUSE_MS && !moved) return false;
       this.held = false;
       this.win = w.slice(-1);
+      this.good = [];
       this.i++;
       return true;
     }
     const m = this.steady();
     if (m === null || Math.abs(deviation(m, this.notes[this.i])) > TOLERANCE) return false;
+    this.good.push({ t, dt: Math.min(gap, 30) });
+    while (this.good[0].t < t - MEMORY_MS) this.good.shift();
+    if (this.good.reduce((s, g) => s + g.dt, 0) < IN_TUNE_MS) return false;
     this.anchor = m;
     if (this.i === this.notes.length - 1) this.complete = true;
     else this.held = true;
     return true;
   }
-  /** Araya nota ya da öğretmen girdi; o ana kadar tutulan ses sayılmaz. */
+  /** Araya nota ya da öğretmen girdi; yarım kalan pencere sayılmaz. */
   cut() {
     this.win = [];
   }
   /** Ses yeterince uzun ve düzgün tutulduysa ortalama perdesi, yoksa null */
   steady() {
     const w = this.win;
-    if (w[w.length - 1].t - w[0].t < HOLD_MS - 30) return null;
+    if (w[w.length - 1].t - w[0].t < SMOOTH_MS - 25) return null;
     const mid = w.map((p) => p.midi).sort((a, b) => a - b)[w.length >> 1];
     const near = w.filter((p) => Math.abs(p.midi - mid) <= 0.9);
     // Ortalama: vibratonun tepesi ya da çukuru sonucu kaydırmasın
@@ -101,18 +108,33 @@ export class Talk {
 const ECHO_MS = 150;
 const BREATH_MS = 80;
 const TAIL_MS = 600;
+const LEARN_MS = 450; // notanın başı: kimse bu kadar çabuk söylemeye başlayamaz
+const QUIET_LEVEL = 0.004;
 /**
- * Cihazdan çıkan sesin (nota, öğretmen) mikrofona dönüp cevap sayılmasını önler. O ses sürerken
- * kapalıdır; bittikten sonra da hemen açılmaz: önce kısa bir sessizlik ya da kuyruğun sönmesi beklenir.
+ * Cihazdan çıkan notanın mikrofona dönüp cevap sayılmasını önler; öğrenciyi ise bekletmez.
+ * Notanın ilk anında mikrofona ne kadar piyano sızdığını ölçer. Piyano sesi hep söner; sonradan
+ * bundan belirgin güçlü gelen ses öğrencinindir ve nota sürse bile ölçülür. Ayırt edilemeyecek
+ * kadar kısıksa nota bitip kısa bir sessizlik olunca (ya da kuyruk sönünce) ölçüm açılır.
  */
 export class Gate {
   constructor() {
     this.blockedAt = -Infinity;
     this.open = true;
     this.quiet = null;
+    this.env = 0;
+    this.leak = 0;
+    this.noteAt = -Infinity;
   }
-  /** loud: cihazdan ses çıkıyor; voiced: mikrofonda perdeli ses var. Ölçülebilirse true. */
-  push(now, loud, voiced) {
+  /** Cihazdan yeni bir nota çıkıyor. */
+  note(now) {
+    if (now - this.noteAt > LEARN_MS) this.env = this.leak = 0;
+    this.noteAt = now;
+  }
+  /** loud: cihazdan nota çıkıyor; voiced: mikrofonda perdeli ses var; rms: düzeyi. Ölçülebilirse true. */
+  push(now, loud, voiced, rms = 0) {
+    this.env = Math.max(rms, this.env * 0.85);
+    const learning = now - this.noteAt < LEARN_MS;
+    if (learning) this.leak = Math.max(this.leak, this.env);
     if (loud) {
       this.blockedAt = now;
       this.open = false;
@@ -121,6 +143,6 @@ export class Gate {
       this.quiet = voiced ? null : (this.quiet ?? now);
       this.open = (this.quiet !== null && now - this.quiet >= BREATH_MS) || now - this.blockedAt >= TAIL_MS;
     }
-    return this.open;
+    return this.open || (!learning && this.env > Math.max(QUIET_LEVEL, this.leak * 2));
   }
 }

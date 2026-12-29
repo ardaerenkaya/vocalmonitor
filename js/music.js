@@ -3,7 +3,7 @@
 const SOLFEGE = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
 
 /** Bu kadar sent sapma "tam tonda" sayılır. */
-export const TOLERANCE = 30;
+export const TOLERANCE = 40;
 
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);

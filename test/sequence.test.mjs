@@ -55,3 +55,17 @@ console.log('ok   yankı kapısı');
   assert.equal(sent.length, 10); assert.equal(sent.at(-1).z, 1);
   console.log(`ok   yedek ses kodlaması (${snr.toFixed(0)} dB)`);
 }
+
+is(run([69], [[69.5, 200], [69.1, 260], [68.6, 120], [69, 300]]), 1, true); // dalgalı acemi sesi
+is(run([69], [[69, 340], [null, 200], [69, 340], [null, 200], [69, 340]]), 1, true); // kısa kısa
+is(run([69], [[68.4, 4000, 60]]), 0, false); // geniş vibratolu pes ses geçmez
+{ // Nota sürerken: sızan piyano ölçülmez, ondan güçlü öğrenci sesi ölçülür
+  const g = new Gate(); g.note(0); let leaked = 0;
+  for (let t = 0; t < 2000; t += 10) leaked += g.push(t, true, true, 0.05 * Math.exp(-t / 1500));
+  assert.equal(leaked, 0);
+  assert.ok(g.push(2010, true, true, 0.15));
+  const k = new Gate(); k.note(0); // gerçek kulaklık: sızıntı yok, kısık ses bile hemen ölçülür
+  for (let t = 0; t < 600; t += 10) k.push(t, true, false, 0.0005);
+  assert.ok(k.push(610, true, true, 0.01));
+}
+console.log('ok   acemi sesi ve nota sürerken söyleme');

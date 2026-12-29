@@ -106,9 +106,9 @@ header { display: flex; align-items: center; gap: 8px; }
 #mic-btn[aria-pressed=false] { color: var(--sharp); background: var(--sharp-bg); border-color: transparent; }
 .middle { flex: 1; min-height: 0; display: flex; gap: 10px; }
 .videos { position: relative; flex: none; width: clamp(200px, 26vw, 380px); border-radius: 14px; overflow: hidden; background: var(--key-black); }
-.videos video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.videos > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #self { transform: scaleX(-1); }
-#remote:not([hidden]) + #self { inset: auto 8px 8px auto; width: 30%; min-width: 64px; height: auto; aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--panel); }
+#videos :not([hidden]) ~ #self { inset: auto 8px 8px auto; width: 30%; min-width: 64px; height: auto; aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--panel); }
 
 .stage { position: relative; flex: 1; min-height: 110px; border-radius: 14px; overflow: hidden; background: var(--panel); }
 #graph { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -149,8 +149,8 @@ header { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 640px) and (orientation: portrait) {
   .middle { flex-direction: column-reverse; }
   .videos { width: 100%; height: 25%; min-height: 110px; }
-  .videos video { object-fit: contain; }
-  #remote:not([hidden]) + #self { object-fit: cover; width: 72px; }
+  .videos > * { object-fit: contain; }
+  #videos :not([hidden]) ~ #self { object-fit: cover; width: 72px; }
 }
 /* Yatay tutulan telefon */
 @media (max-height: 480px) {
