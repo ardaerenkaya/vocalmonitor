@@ -1,88 +1,51 @@
-// Nota sesi (cihazda üretilir, ağdan ses taşınmaz) ve mikrofon girişi.
+// Nota sesi (gerçek piyano kaydı, cihazda çalınır; ağdan ses taşınmaz) ve mikrofon girişi.
 
-const LOW = 24;
-const HIGH = 108;
-const STEP = 4;
-const LENGTH = 7; // sn
-const RELEASE = 0.09;
+const LOW = 36;
+const HIGH = 96;
+const STEP = 3; // kayıtlar üç yarım seste bir; aradakiler en fazla bir yarım ses kaydırılır
+const RELEASE = 0.1;
 
-/** Piyano benzeri ton: perdesi kesin, temelde harmonik, iki aşamalı sönüm. */
-export function renderTone(sr, midi) {
-  const f0 = 440 * 2 ** ((midi - 69) / 12);
-  const n = Math.round(sr * LENGTH);
-  const out = new Float32Array(n);
-  const count = Math.min(16, Math.floor(Math.min(9000, sr * 0.45) / f0));
-  for (let k = 1; k <= count; k++) {
-    const w = (2 * Math.PI * f0 * k) / sr;
-    const strike = Math.abs(Math.sin((Math.PI * k) / 7.7)); // çekiç konumu
-    const amp = ((0.25 + strike) / k ** 1.25) * Math.exp((-k * f0) / 5200);
-    const speed = (0.55 + f0 / 900) * (1 + 0.42 * (k - 1));
-    const fastD = Math.exp((-speed * 3.2) / sr);
-    const slowD = Math.exp((-speed * 0.62) / sr);
-    let a = amp * 0.6;
-    let b = amp * 0.4;
-    // Yinelemeli sinüs: Math.sin çağırmadan
-    const c = 2 * Math.cos(w);
-    let y1 = Math.sin(k * 1.3 - w);
-    let y2 = Math.sin(k * 1.3 - 2 * w);
-    for (let i = 0; i < n; i++) {
-      const y = c * y1 - y2;
-      y2 = y1;
-      y1 = y;
-      out[i] += y * (a + b);
-      a *= fastD;
-      b *= slowD;
+const files = new Map(); // kök nota -> Promise<ArrayBuffer>
+/** Şan aralığından başlayarak sırayla indirir. */
+export function preloadPiano() {
+  const roots = [];
+  for (let m = LOW; m <= HIGH; m += STEP) roots.push(m);
+  roots.sort((a, b) => Math.abs(a - 63) - Math.abs(b - 63));
+  const get = async (m) => {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch(new URL(`../piano/${m}.mp3`, import.meta.url));
+        if (!r.ok) throw new Error(r.status);
+        return await r.arrayBuffer();
+      } catch (e) {
+        if (i === 4) throw e;
+        await new Promise((ok) => setTimeout(ok, 800 * 2 ** i));
+      }
     }
-  }
-  const attack = Math.round(sr * 0.003);
-  const tail = Math.round(sr * 0.4);
-  let peak = 0;
-  for (let i = 0; i < n; i++) {
-    if (i < attack) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / attack);
-    if (i > n - tail) out[i] *= (n - i) / tail;
-    peak = Math.max(peak, Math.abs(out[i]));
-  }
-  for (let i = 0; i < n; i++) out[i] /= peak;
-  return out;
+  };
+  for (const m of roots) files.set(m, get(m));
 }
 
-export class Synth {
+export class PianoSound {
   constructor(ctx) {
     this.ctx = ctx;
-    this.out = new GainNode(ctx, { gain: 0.6 });
+    this.out = new GainNode(ctx, { gain: 0.9 });
     this.out.connect(ctx.destination);
-    this.tones = new Map();
+    this.tones = new Map(); // kök nota -> {buffer, offset}
     this.voices = new Map();
     this.quietAt = 0;
-    // Önce şan aralığı, sonra uçlar; arayüzü kilitlemeden
-    const roots = [];
-    for (let m = LOW; m <= HIGH; m += STEP) roots.push(m);
-    roots.sort((a, b) => Math.abs(a - 64) - Math.abs(b - 64));
-    const next = () => {
-      const m = roots.shift();
-      if (m == null) return;
-      this.tone(m);
-      setTimeout(next, 5);
-    };
-    next();
-  }
-  tone(root) {
-    let buf = this.tones.get(root);
-    if (!buf) {
-      const data = renderTone(this.ctx.sampleRate, root);
-      buf = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate);
-      buf.copyToChannel(data, 0);
-      this.tones.set(root, buf);
-    }
-    return buf;
+    for (const [m, file] of files) file.then((f) => ctx.decodeAudioData(f)).then((b) => this.tones.set(m, { buffer: b, offset: onset(b) }), (e) => console.warn('piyano', m, e));
   }
   on(midi, vel = 0.8) {
     this.off(midi);
-    const root = Math.min(HIGH, Math.max(LOW, LOW + Math.round((midi - LOW) / STEP) * STEP));
-    const src = new AudioBufferSourceNode(this.ctx, { buffer: this.tone(root), playbackRate: 2 ** ((midi - root) / 12) });
-    const g = new GainNode(this.ctx, { gain: 0.15 + 0.6 * vel });
+    let root = null;
+    for (const m of this.tones.keys()) if (root === null || Math.abs(m - midi) < Math.abs(root - midi)) root = m;
+    if (root === null) return; // kayıtlar henüz inmedi
+    const { buffer, offset } = this.tones.get(root);
+    const src = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 2 ** ((midi - root) / 12) });
+    const g = new GainNode(this.ctx, { gain: 0.12 + 0.88 * vel ** 1.4 });
     src.connect(g).connect(this.out);
-    src.start();
+    src.start(0, offset);
     const v = { src, g };
     this.voices.set(midi, v);
     src.onended = () => {
@@ -108,6 +71,17 @@ export class Synth {
   get audible() {
     return this.voices.size > 0 || performance.now() < this.quietAt;
   }
+}
+
+// MP3 çözücüler başa birkaç on ms sessizlik ekleyebilir; tuşa basınca ses hemen gelsin.
+function onset(buffer) {
+  const x = buffer.getChannelData(0);
+  const n = Math.min(x.length, buffer.sampleRate);
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(x[i]));
+  let i = 0;
+  while (i < n && Math.abs(x[i]) < peak * 0.03) i++;
+  return Math.max(0, i / buffer.sampleRate - 0.001);
 }
 
 /** Kullanıcı dokunuşu içinde çağrılmalı. */

@@ -43,8 +43,8 @@ export class Piano {
     this.pending.delete(midi);
     this.onDown(midi);
   }
-  lift(midi, since) {
-    const wait = TAP_MIN_MS - (performance.now() - since);
+  lift(midi, since, min = TAP_MIN_MS) {
+    const wait = min - (performance.now() - since);
     clearTimeout(this.pending.get(midi));
     this.pending.set(midi, setTimeout(() => {
       this.pending.delete(midi);
@@ -56,7 +56,7 @@ export class Piano {
     if (!w) return;
     const octaves = Math.max(1, Math.min(4, Math.floor(w / (7 * 38))));
     if (!force && octaves === this.octaves) return;
-    if (!this.octaves && octaves === 1) this.start = 60; // telefonda ilk açılış: Do4
+    if (!this.octaves && octaves === 1) this.start = 60;
     this.octaves = octaves;
     this.start = Math.max(24, Math.min(this.start, 96 - 12 * octaves));
     this.end = this.start + 12 * octaves;
@@ -78,13 +78,19 @@ export class Piano {
         b.className = 'key';
         b.style.left = `${i * u}%`;
         b.style.width = `${u}%`;
-        b.textContent = m % 12 === 0 ? noteName(m) : noteName(m).replace(/\d+$/, '');
+        b.textContent = noteName(m);
         i++;
       }
       this.keys.set(m, b);
       this.el.append(b);
     }
     this.setTarget(this.target);
+    this.setHints(this.hints);
+  }
+  /** Bilgisayar klavyesindeki karşılıkları tuşların üstüne yazar: Map(midi -> harf) */
+  setHints(hints) {
+    this.hints = hints;
+    if (hints) for (const [m, k] of this.keys) k.dataset.hint = hints.get(m) || '';
   }
   shift(n) {
     this.start = Math.max(24, Math.min(this.start + 12 * n, 96 - 12 * this.octaves));

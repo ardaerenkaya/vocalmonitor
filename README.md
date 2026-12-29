@@ -6,7 +6,7 @@
 
 1. Öğretmen sayfayı açıp **Derse başla**’ya basar. Oda bu tarayıcıda hep aynı kalır; davet linki her derste ve her öğrencide geçerlidir.
 2. Öğrenci linki açar, kulaklığı olup olmadığını seçer, **Derse katıl**’a basar, mikrofona izin verir. Konuşma hemen başlar; kamera sağ üstteki düğmeyle açılır.
-3. Öğretmen piyanodan ya da MIDI klavyeden nota çalar; son çalınan nota hedef olur.
+3. Öğretmen ekrandaki piyanodan, bilgisayar klavyesinden (A S D F G H J K L Ş İ beyaz, W E T Y U O P siyah tuşlar; Z / X kalın / ince sesler) ya da MIDI klavyeden nota çalar; son çalınan nota hedef olur.
 
 Bilinmesi gerekenler:
 
@@ -15,7 +15,8 @@ Bilinmesi gerekenler:
 - Nota çalınırken öğretmenin mikrofonu kısılır; piyano öğrenciye ikinci kez, gecikmeli gitmez.
 - Oda iki kişiliktir. Başka bir öğrenci erken gelirse sırada bekler, yer açılınca bağlanır.
 - **MIDI** için öğretmen bilgisayarda Chrome, Edge ya da Firefox kullanmalı.
-- “Tam tonda” aralığı ±20 senttir (`js/music.js`, `tol`). Notayı başka oktavdan söylemek yanlış sayılmaz.
+- “Tam tonda” aralığı ±20 senttir (`js/music.js`, `tol`). Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur.
+- Grafik susunca durur; son denemeler ve ortalama sonuçları ekranda kalır.
 
 ## Nasıl çalışır
 
@@ -24,6 +25,10 @@ Bilinmesi gerekenler:
 - Nota, perde, konuşma ve görüntü tek bir WebRTC bağlantısıyla doğrudan cihazdan cihaza gider; hiçbir yerde kaydedilmez.
 - Cihazlar birbirini herkese açık MQTT aracılarıyla (EMQX, HiveMQ, Mosquitto) bulur; içerik oda kodundan türetilen anahtarla şifrelenir. Aracılar kesintisizlik garantisi vermez (`js/link.js`, `BROKERS`).
 - Doğrudan bağlantıya izin vermeyen ağlarda nota ve grafik aracılar üzerinden sürer, **ses ve görüntü gelmez**. Bunun çözümü `js/link.js` içindeki `ICE` listesine bir TURN sunucusu eklemektir.
+
+## Piyano sesi
+
+Salamander Grand Piano, Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Ayrıntı: `piano/LICENSE.txt`.
 
 ## Geliştirme
 

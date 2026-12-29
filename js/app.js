@@ -1,8 +1,9 @@
 import { Link, cleanCode, newCode, validCode } from './link.js';
-import { Mic, Synth, openAudio } from './audio.js';
+import { Mic, PianoSound, openAudio, preloadPiano } from './audio.js';
 import { Graph } from './graph.js';
 import { Piano } from './piano.js';
-import { Tracker, amount, hzToMidi, noteName } from './music.js';
+import { Tracker, amount, hzToMidi, noteName, sideName, verdict } from './music.js';
+import { Keyboard } from './keyboard.js';
 import { connectMidi, midiSupported } from './midi.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +24,7 @@ const s = {
 };
 let ctx, synth, mic, link, graph, piano;
 const tracker = new Tracker();
+preloadPiano(); // giriş ekranındayken insin; ilk nota beklemesin
 
 // ---------------------------------------------------------------- Giriş ekranı
 
@@ -90,7 +92,7 @@ function enter(role, code) {
   $('invite-code').textContent = code;
 
   ctx = openAudio(); // dokunuş anında açılmalı
-  synth = new Synth(ctx);
+  synth = new PianoSound(ctx);
   graph = new Graph($('graph'));
   ctx.onstatechange = notices;
   $('zone').style.left = `${50 - tracker.tol / 2}%`;
@@ -100,6 +102,7 @@ function enter(role, code) {
   if (role === 'teacher') {
     store.set('room', code);
     piano = new Piano($('piano'), { onDown: (n) => teacherOn(n, 0.8), onUp: teacherOff });
+    new Keyboard(piano);
     $('oct-down').onclick = () => piano.shift(-1);
     $('oct-up').onclick = () => piano.shift(1);
   }
@@ -297,10 +300,8 @@ function frame() {
     sub = `${r.cents >= 0 ? '+' : '−'}${Math.abs(Math.round(r.cents))} sent`;
     calm = false;
   } else {
-    word = r.side === 0 ? 'Tam tonda' : r.side < 0 ? 'Pes' : 'Tiz';
-    const dir = r.cents < 0 ? 'pes' : 'tiz';
-    sub = Math.round(r.cents) === 0 ? '0 sent' : `${amount(r.cents)} ${dir}`;
-    if (r.oct) sub += `, ${Math.abs(r.oct)} oktav ${r.oct < 0 ? 'aşağıdan' : 'yukarıdan'}`;
+    word = verdict(r.cents, r.side);
+    sub = Math.round(r.cents) === 0 ? '0 sent' : `${amount(r.cents)} ${sideName(r.cents)}`;
     if (r.mode === 'last') sub = `Son deneme: ${sub}`;
     side = String(r.side);
     calm = false;

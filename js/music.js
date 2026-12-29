@@ -4,19 +4,21 @@ const SOLFEGE = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La�
 
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
-export const noteName = (m) => {
-  const n = Math.round(m);
-  return SOLFEGE[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
-};
+export const noteName = (m) => SOLFEGE[((Math.round(m) % 12) + 12) % 12];
 
-/**
- * Hedefe göre sapma. Erkek/kadın ses farkı yüzünden notayı başka oktavdan söylemek
- * yanlış sayılmaz: sapma 9 yarım sesi aşınca en yakın oktav esas alınır ve ayrıca belirtilir.
- */
+/** Hedefe göre sapma (sent). Oktav önemsizdir: nota hangi oktavdan söylenirse söylensin aynı sayılır. */
 export function deviation(midi, target) {
   const raw = midi - target;
-  const oct = Math.abs(raw) < 9 ? 0 : Math.round(raw / 12);
-  return { cents: (raw - 12 * oct) * 100, oct };
+  return { cents: (raw - 12 * Math.round(raw / 12)) * 100 };
+}
+
+export const sideName = (cents) => (cents < 0 ? 'pes' : 'tiz');
+/** Sapmanın büyüklüğünü söze dök. */
+export function verdict(cents, side) {
+  if (side === 0) return 'Tam tonda';
+  const a = Math.abs(cents);
+  const name = cents < 0 ? 'pes' : 'tiz';
+  return a < 50 ? `Biraz ${name}` : a < 150 ? name[0].toUpperCase() + name.slice(1) : `Çok ${name}`;
 }
 
 export function amount(cents) {
@@ -66,12 +68,12 @@ export class Tracker {
   // slack: sınırda titremeyi önlemek için, tam tondayken çıkış eşiği biraz daha geniş
   judge(midi, slack) {
     if (this.target == null) {
-      return { cents: (midi - Math.round(midi)) * 100, oct: 0, side: null };
+      return { cents: (midi - Math.round(midi)) * 100, side: null };
     }
     const d = deviation(midi, this.target);
     return { ...d, side: Math.abs(d.cents) <= this.tol + slack ? 0 : Math.sign(d.cents) };
   }
-  /** {mode: 'live'|'last'|'idle', midi, cents, oct, side}  side: -1 pes, 0 tam, 1 tiz, null hedef yok */
+  /** {mode: 'live'|'last'|'idle', midi, cents, side}  side: -1 pes, 0 tam, 1 tiz, null hedef yok */
   read(now) {
     const tail = this.recent[this.recent.length - 1];
     if (tail && now - tail.t > this.patience) this.finish();
