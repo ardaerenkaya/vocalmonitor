@@ -1,5 +1,6 @@
 // Nota sesi (gerçek piyano kaydı, cihazda çalınır; ağdan ses taşınmaz) ve mikrofon girişi.
 
+import { openMic, reason } from './devices.js';
 import { loadVoice, lowpass } from './voice.js';
 
 const LOW = 36;
@@ -81,6 +82,54 @@ export class PianoSound {
   }
 }
 
+/** Ritim kalıbını alkış sesiyle, ses saatine göre tam zamanında çalar. */
+export class ClapSound {
+  constructor(ctx) {
+    this.ctx = ctx;
+    const n = Math.round(ctx.sampleRate * 0.14);
+    this.buffer = new AudioBuffer({ length: n, sampleRate: ctx.sampleRate });
+    const x = this.buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const t = i / ctx.sampleRate;
+      let e = 0;
+      for (const d of [0, 0.006, 0.013]) if (t >= d) e += Math.exp(-(t - d) / (d === 0.013 ? 0.022 : 0.004));
+      x[i] = (Math.random() * 2 - 1) * e * 0.6;
+    }
+    this.tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1500, Q: 0.7 });
+    this.tone.connect(new GainNode(ctx, { gain: 1.6 })).connect(ctx.destination);
+    this.playing = [];
+    this.from = this.until = -Infinity; // ses saati, ms
+  }
+  get now() {
+    return this.ctx.currentTime * 1000;
+  }
+  play(beats, delay = 250) {
+    this.stop();
+    this.from = this.now + delay;
+    this.until = this.from + beats.at(-1);
+    this.playing = beats.map((t) => {
+      const src = new AudioBufferSourceNode(this.ctx, { buffer: this.buffer });
+      src.connect(this.tone);
+      src.start((this.from + t) / 1000);
+      return src;
+    });
+  }
+  stop() {
+    for (const s of this.playing) try { s.stop(); } catch {}
+    this.playing = [];
+    this.until = Math.min(this.until, this.now);
+  }
+  /** Çalınan kalıbın neresinde (ms) ya da null */
+  get at() {
+    const late = (this.ctx.outputLatency || 0) * 1000;
+    return this.now < this.until + 250 + late && this.now >= this.from ? this.now - this.from - late : null;
+  }
+  /** Hoparlörden çıkan kalıp mikrofona dönüyor olabilir. t: ses saati (ms) */
+  covers(t) {
+    return t > this.from - 30 && t < this.until + 220 + (this.ctx.outputLatency || 0.05) * 1000;
+  }
+}
+
 // MP3 çözücüler başa birkaç on ms sessizlik ekleyebilir; tuşa basınca ses hemen gelsin.
 function onset(buffer) {
   const x = buffer.getChannelData(0);
@@ -102,14 +151,26 @@ export function openAudio() {
   return ctx;
 }
 
+let touchedAt = -Infinity; // tuşa ya da fareye basma sesi alkış sanılmasın
+for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, () => (touchedAt = performance.now()), { capture: true, passive: true });
+
+/** Gelen sesteki alkışları bildirir: onClap({t: ses saatiyle ms, p: güç}) */
+export async function clapNode(ctx, onClap) {
+  await ctx.audioWorklet.addModule(new URL('./clap-worklet.js', import.meta.url)); // aynı modül ikinci kez çalıştırılmaz
+  const node = new AudioWorkletNode(ctx, 'clap', { channelCount: 1, channelCountMode: 'explicit' });
+  node.port.onmessage = ({ data }) => onClap(data);
+  node.connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
+  return node;
+}
+
 /**
- * Mikrofon. onTrack: karşıya gidecek ses; onFrame({hz, rms}): perde ölçümü (yalnızca öğrencide);
+ * Mikrofon. onClap({t, p}): alkış. onTrack: karşıya gidecek ses; onFrame({hz, rms}): perde ölçümü (yalnızca öğrencide);
  * onVoice(Int16Array): yedek ses hattı için 80 ms'lik parçalar;
- * onState('ok'|'blocked'|'unsupported'|'missing'|'busy'|'interrupted')
+ * onState('ok' ya da MIC_TEXT'teki sebeplerden biri)
  */
 export class Mic {
-  constructor(ctx, { onFrame, onTrack, onState, onVoice }) {
-    Object.assign(this, { ctx, onFrame, onTrack, onState, onVoice });
+  constructor(ctx, { onFrame, onTrack, onState, onVoice, onClap }) {
+    Object.assign(this, { ctx, onFrame, onTrack, onState, onVoice, onClap });
   }
   /** echo: hoparlör kullanılıyorsa yankı bastırma gerekir; kulaklıkta ses hiç işlenmez. */
   async start({ echo, gain }) {
@@ -118,18 +179,21 @@ export class Mic {
     const run = (this.run = {});
     if (!navigator.mediaDevices?.getUserMedia || !this.ctx.audioWorklet) return this.onState('unsupported');
     let stream;
+    // İzin penceresi açık kaldıysa kişi neyin beklendiğini bilsin
+    const asking = setTimeout(() => run === this.run && this.onState('asking'), 1200);
     try {
       // Gürültü bastırma uzun tutulan notaları "gürültü" sanıp kısar; hep kapalı.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: echo, noiseSuppression: false, autoGainControl: gain, channelCount: 1 },
-      });
+      stream = await openMic({ echoCancellation: echo, noiseSuppression: false, autoGainControl: gain, channelCount: 1 });
+      clearTimeout(asking);
       if (this.onFrame && !this.loaded) await this.ctx.audioWorklet.addModule(new URL('./pitch-worklet.js', import.meta.url));
       this.loaded = true;
-      await loadVoice(this.ctx);
+      if (this.onVoice) await loadVoice(this.ctx);
+      this.claps ??= await clapNode(this.ctx, (c) => this.heard(c));
     } catch (e) {
+      clearTimeout(asking);
       stream?.getTracks().forEach((t) => t.stop());
       if (run !== this.run) return;
-      return this.onState({ NotAllowedError: 'blocked', SecurityError: 'blocked', NotFoundError: 'missing' }[e.name] || 'busy');
+      return this.onState(reason(e));
     }
     if (run !== this.run) return stream.getTracks().forEach((t) => t.stop());
     this.stream = stream;
@@ -137,6 +201,7 @@ export class Mic {
     this.src = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: stream });
     this.meter = new AnalyserNode(this.ctx, { fftSize: 2048 });
     this.src.connect(this.meter);
+    this.src.connect(this.claps);
     if (this.onFrame) {
       try {
         track.contentHint = 'music'; // konuşma değil müzik gibi kodla
@@ -145,8 +210,8 @@ export class Mic {
       this.node.port.onmessage = (e) => this.onFrame(e.data);
       // Sessiz çıkış: bazı tarayıcılar bağlanmamış düğümü çalıştırmaz
       this.src.connect(this.node).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
-      this.tapFrom(this.src);
-      this.onTrack(track);
+      if (this.onVoice) this.tapFrom(this.src);
+      this.onTrack?.(track);
     } else {
       this.fader = new GainNode(this.ctx);
       const out = new MediaStreamAudioDestinationNode(this.ctx, { channelCount: 1 });
@@ -164,6 +229,17 @@ export class Mic {
     this.tap.port.onmessage = (e) => this.onVoice(e.data);
     node.connect(lowpass(this.ctx)).connect(lowpass(this.ctx)).connect(this.tap).connect(new GainNode(this.ctx, { gain: 0 })).connect(this.ctx.destination);
   }
+  heard({ t, p }) {
+    const at = performance.now() - (this.ctx.currentTime * 1000 - t);
+    if (this.src && Math.abs(at - touchedAt) > 130) this.onClap({ t, p });
+  }
+  /** Seçilen mikrofondan açıldığından beri tek bir örnek bile gelmedi mi? (kapalı ya da sanal cihaz) */
+  get dead() {
+    if (!this.src) return false;
+    this.openedAt ??= performance.now();
+    this.alive ||= this.level() > 0;
+    return !this.alive && performance.now() - this.openedAt > 6000;
+  }
   /** Öğretmen nota çalarken mikrofonunu kıs: piyano öğrenciye bir de mikrofondan, gecikmeli gitmesin. */
   duck(on) {
     this.fader?.gain.setTargetAtTime(on ? 0.2 : 1, this.ctx.currentTime + (on ? 0 : 0.25), on ? 0.005 : 0.08);
@@ -176,6 +252,8 @@ export class Mic {
   }
   stop() {
     this.run = null;
+    this.openedAt = null;
+    this.alive = false;
     this.src?.disconnect();
     this.node?.disconnect();
     if (this.tap) this.tap.port.onmessage = null;

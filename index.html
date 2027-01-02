@@ -42,6 +42,12 @@
     <button class="primary">Derse katıl</button>
     <p class="hint">Mikrofon izni istendiğinde “İzin ver”e dokun. Sesin yalnızca öğretmenine gider, kaydedilmez.</p>
   </form>
+
+  <section class="panel">
+    <button id="practice">Tek başına çalış</button>
+    <p class="hint">Ses aralığını ölç, notaları ve ritmi kendi kendine çalış. Öğretmen gerekmez.</p>
+    <button class="plain open-devices">Mikrofon ve kamera ayarı</button>
+  </section>
 </main>
 
 <main id="room" class="room" hidden>
@@ -55,14 +61,15 @@
     <button id="cam-btn" class="tool" aria-pressed="false" aria-label="Kamera">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h11v9h-11zM14.5 11l6-3v8l-6-3"/><path class="slash" d="M4 4l16 16"/></svg>
     </button>
+    <button class="tool open-devices" aria-label="Mikrofon ve kamera ayarı"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   </header>
 
   <p id="notice" class="notice" role="alert" hidden><span></span><button class="plain" hidden></button></p>
 
   <section id="verdict" class="verdict" data-side="none">
     <ol id="steps" class="steps" aria-label="Söylenecek sesler" hidden></ol>
-    <strong id="word" aria-live="polite"></strong>
-    <span id="amount"></span>
+    <strong id="word" class="word" aria-live="polite"></strong>
+    <span id="amount" class="amount"></span>
   </section>
 
   <div class="middle">
@@ -86,6 +93,8 @@
     <div class="bar">
       <button id="again" class="primary student" disabled>Tekrar dinle</button>
       <button id="phones" class="student"></button>
+      <button id="rhythm" class="teacher" aria-pressed="false" disabled>Ritim sor</button>
+      <button id="replay" class="teacher" hidden>Ritmi çal</button>
       <button id="skip" class="teacher" disabled>Soruyu geç</button>
     </div>
     <div class="keys teacher">
@@ -95,6 +104,50 @@
     </div>
   </footer>
 </main>
+
+<main id="solo" class="room solo" hidden>
+  <header>
+    <button id="solo-back" class="tool"><span>‹ Çık</span></button>
+    <p id="solo-score" class="score" role="status"></p>
+    <button class="tool open-devices" aria-label="Mikrofon ve kamera ayarı"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  </header>
+  <p id="solo-notice" class="notice" role="alert" hidden><span></span><button class="plain"></button></p>
+  <div class="seg modes" role="radiogroup" aria-label="Çalışma">
+    <label><input type="radio" name="solo-mode" value="free" checked><span>Serbest</span></label>
+    <label><input type="radio" name="solo-mode" value="note"><span>Nota</span></label>
+    <label><input type="radio" name="solo-mode" value="ref"><span>Do’dan</span></label>
+    <label><input type="radio" name="solo-mode" value="rhythm"><span>Ritim</span></label>
+    <label><input type="radio" name="solo-mode" value="range"><span>Aralık</span></label>
+  </div>
+  <section id="solo-verdict" class="verdict" data-side="none">
+    <strong id="solo-word" class="word" aria-live="polite"></strong>
+    <span id="solo-amount" class="amount"></span>
+  </section>
+  <section class="stage"><canvas id="solo-graph" role="img" aria-label="Sesin, altındaki piyano tuşlarının hizasında çizilir"></canvas></section>
+  <div class="keys">
+    <button id="solo-oct-down" aria-label="Kalın sesler">‹</button>
+    <div id="solo-piano" class="piano"></div>
+    <button id="solo-oct-up" aria-label="İnce sesler">›</button>
+  </div>
+  <div class="bar">
+    <button id="solo-again" class="primary">Tekrar dinle</button>
+    <button id="solo-level"></button>
+    <button id="solo-next"></button>
+  </div>
+</main>
+
+<dialog id="devices" class="panel" aria-labelledby="dev-title">
+  <h2 id="dev-title">Mikrofon ve kamera</h2>
+  <p id="dev-note" class="error" role="alert" hidden></p>
+  <label>Mikrofon<select id="dev-mic"></select></label>
+  <div class="level" aria-hidden="true"><i id="dev-level"></i></div>
+  <p class="hint">Konuşunca çubuk dolmuyorsa başka bir mikrofon seç.</p>
+  <label>Kamera<select id="dev-cam"></select></label>
+  <video id="dev-video" playsinline autoplay muted hidden></video>
+  <button id="dev-try">Kamerayı dene</button>
+  <label id="dev-out-row">Hoparlör<select id="dev-out"></select></label>
+  <button id="dev-close" class="primary">Tamam</button>
+</dialog>
 
 <noscript>Bu araç için JavaScript açık olmalı.</noscript>
 <script type="module" src="js/app.js"></script>

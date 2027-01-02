@@ -85,10 +85,22 @@ export class FarVoice {
     this.detector = new PitchDetector(ctx.sampleRate);
     loadVoice(ctx).then(() => {
       this.node = new AudioWorkletNode(ctx, 'play', { numberOfInputs: 0, outputChannelCount: [1] });
-      const smooth = lowpass(ctx);
-      this.node.connect(smooth).connect(ctx.destination);
+      const smooth = (this.smooth = lowpass(ctx));
+      this.taps?.forEach((n) => smooth.connect(n));
+      this.out = new GainNode(ctx, { gain: this.muted ? 0 : 1 });
+      this.node.connect(smooth).connect(this.out).connect(ctx.destination);
       smooth.connect(this.meter);
     }).catch((e) => console.warn('yedek ses', e));
+  }
+  mute(on) {
+    this.muted = on;
+    if (this.out) this.out.gain.value = on ? 0 : 1;
+  }
+  /** Karşıdan gelen sesi başka bir düğümle de dinler (alkış algılama) */
+  listenWith(node) {
+    (this.taps ??= []).push(node);
+    this.src?.connect(node);
+    this.smooth?.connect(node);
   }
   /** Paketi çalar, ses düzeyini döndürür. */
   receive({ a, z }) {
@@ -103,6 +115,7 @@ export class FarVoice {
     if (!stream.getAudioTracks().length) return;
     this.src = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: stream });
     this.src.connect(this.meter);
+    this.taps?.forEach((n) => this.src.connect(n));
   }
   level() {
     this.meter.getFloatTimeDomainData(this.scratch);

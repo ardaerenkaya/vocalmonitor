@@ -4,8 +4,8 @@ const TAP_MIN_MS = 900; // ekrandan kısa dokunuşta bile nota duyulacak kadar s
 
 /** Ekran piyanosu. onDown(midi) / onUp(midi) */
 export class Piano {
-  constructor(el, { onDown, onUp, onLift }) {
-    Object.assign(this, { el, onDown, onUp, onLift });
+  constructor(el, { onDown, onUp, onLift }, unit = 38) {
+    Object.assign(this, { el, onDown, onUp, onLift, unit }); // unit: beyaz tuşun en dar hâli (px)
     this.start = 48;
     this.target = [];
     this.sustained = null; // Shift basılıyken bırakılan notalar
@@ -65,7 +65,7 @@ export class Piano {
   build(force) {
     const w = this.el.clientWidth;
     if (!w) return;
-    const octaves = Math.max(1, Math.min(4, Math.floor(w / (7 * 38))));
+    const octaves = Math.max(1, Math.min(4, Math.floor(w / (7 * this.unit))));
     if (!force && octaves === this.octaves) return;
     if (!this.octaves && octaves === 1) this.start = 60;
     this.octaves = octaves;
@@ -97,6 +97,16 @@ export class Piano {
     }
     this.setTarget(this.target);
     this.setHints(this.hints);
+  }
+  /** Notanın (ara değerler dahil) piyanodaki yatay yeri, 0-1 */
+  center(midi) {
+    const at = (m) => {
+      let whites = Math.floor(m / 12) * 7 - Math.floor(this.start / 12) * 7;
+      for (let k = 0; k < ((m % 12) + 12) % 12; k++) if (!isBlack(k)) whites++;
+      return (whites + (isBlack(m) ? 0 : 0.5)) / (7 * this.octaves + 1);
+    };
+    const low = Math.floor(midi);
+    return at(low) + (at(low + 1) - at(low)) * (midi - low);
   }
   /** Bilgisayar klavyesindeki karşılıkları tuşların üstüne yazar: Map(midi -> harf) */
   setHints(hints) {

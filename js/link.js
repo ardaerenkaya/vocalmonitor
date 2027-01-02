@@ -17,7 +17,7 @@ const BROKERS = [
 ];
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const LOST_AFTER = 6000;
-const STREAMS = ['pitch', 'audio', 'video', 'vfb']; // sürekli akışlar; tek pakette toplanır
+const STREAMS = ['pitch', 'audio', 'video', 'vfb', 'tap']; // sürekli akışlar; tek pakette toplanır
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // karışan 0/O, 1/I/L yok
 export const newCode = () => {

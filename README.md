@@ -17,7 +17,27 @@ Soru kuralları:
 - Oktav önemsizdir: kalın Do verildiğinde ince Do söylemek de doğrudur. “Tam tonda” payı ±40 senttir (`js/music.js`, `TOLERANCE`).
 - Konuşma nota sayılmaz: yalnızca bir yerde duran ses gösterilir. Öğretmen konuşurken öğrencide ses dalgası görünür.
 
-Bilinmesi gerekenler:
+### Ritim
+
+Öğretmen **Ritim sor**’a basıp kalıbı elleriyle alkışlar; durunca (ya da **Bitir**’e basınca) soru öğrenciye gider. Öğrenci alkışlayarak tekrar eder. Ekranda eksik, fazla, erken ya da geç gelen alkış gösterilir; deneme sınırsızdır, doğru olunca soru kapanır. “Ritmi çal” ve “Tekrar dinle” kalıbı iki tarafta da tam zamanında çalar.
+
+- Alkış, alkışlayanın cihazında, sesin örnek sayacıyla ölçülür (`js/clap-worklet.js`); ağ gecikmesi sonucu etkilemez. Konuşma, şarkı ve piyano alkış sayılmaz.
+- Kalıp biraz daha yavaş ya da hızlı çalınabilir; aralıklara göre tolerans 55–140 ms’dir (`js/rhythm.js`, `slack`, `PACE`).
+- Mac’te mikrofon modu “Ses Yalıtımı” ise alkışlar silinebilir; menü çubuğundan “Standart” seçilmeli.
+
+## Tek başına çalışma
+
+Giriş ekranında **Tek başına çalış** (doğrudan link: `#calis`). Bağlantı kurulmaz, ses cihazdan çıkmaz.
+
+- **Serbest:** söylenen notanın adı, tam tonda / pes / tiz. Piyanodan seçilen nota hedef olur.
+- **Nota:** çalınan notayı tekrar etme. **Do’dan:** yalnızca Do çalınır, istenen nota ona göre bulunur.
+- **Ritim:** çalınan kalıbı alkışlama. **Aralık:** en kalın ve en ince ses; cihazda saklanır, sorular bu aralıktan gelir.
+
+## Mikrofon, kamera, hoparlör seçimi
+
+Giriş, ders ve çalışma ekranlarındaki ayar düğmesinden seçilir ve hatırlanır. Seçilen cihaz takılı değilse tarayıcının varsayılanı kullanılır. Hoparlör seçimi yalnızca destekleyen tarayıcılarda görünür.
+
+## Bilinmesi gerekenler
 
 - Araç kullanılırken **Meet kapalı olmalı**; iki görüşme mikrofonu paylaşamaz ve yankı yapar.
 - **Kablolu kulaklık** en temiz sesi verir. Kulaklık seçili olsun olmasın hoparlörden dönen nota ya da öğretmen sesi cevap sayılmaz (`js/sequence.js`, `Gate`). Öğrencinin sesi mikrofona notadan belirgin güçlü geliyorsa nota sürerken de ölçülür.

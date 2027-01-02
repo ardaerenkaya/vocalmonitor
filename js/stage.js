@@ -1,8 +1,10 @@
 // Ortadaki sade görüntü.
 //  sing: yeşil çizgi hedef, top öğrencinin sesi. Top çizginin altındaysa pes, üstündeyse tiz.
+//  rhythm: alkış kalıbı.
 //  wave: konuşanın ses dalgası.   done: doğru işareti.
 
 import { TOLERANCE, noteName } from './music.js';
+import { drawRhythm } from './rhythm-view.js';
 
 const TRAIL_MS = 2500;
 const BAR_MS = 70;
@@ -55,7 +57,7 @@ export class Stage {
     if (a.length > BARS + 10) a.shift();
   }
 
-  draw(now, { mode, note, voice, who }) {
+  draw(now, { mode, note, voice, who, rhythm }) {
     const { g, w, h, col } = this;
     if (!w || !h) return;
     g.fillStyle = col.panel;
@@ -63,6 +65,7 @@ export class Stage {
     if (mode === 'sing') this.sing(now, note, voice);
     else this.clear();
     if (mode === 'wave') this.wave(now, who);
+    if (mode === 'rhythm') drawRhythm(g, w, h, col, this.family, rhythm);
     if (mode === 'done') this.done(now);
     else this.doneAt = 0;
   }

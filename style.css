@@ -85,10 +85,10 @@ header { display: flex; align-items: center; gap: 8px; }
 .verdict[data-side="-1"] { background: var(--flat-bg); --side: var(--flat); }
 .verdict[data-side="0"] { background: var(--good-bg); --side: var(--good); }
 .verdict[data-side="1"] { background: var(--sharp-bg); --side: var(--sharp); }
-#word { font-size: clamp(36px, 7vw, 56px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--side); }
-#word.calm { font-size: clamp(24px, 4.4vw, 36px); font-weight: 600; letter-spacing: -.01em; }
-#amount:empty { display: none; }
-#amount { font-size: clamp(17px, 2.4vw, 21px); }
+.word { font-size: clamp(36px, 7vw, 56px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--side); }
+.word.calm { font-size: clamp(24px, 4.4vw, 36px); font-weight: 600; letter-spacing: -.01em; }
+.amount:empty { display: none; }
+.amount { font-size: clamp(17px, 2.4vw, 21px); }
 .steps { display: flex; justify-content: center; gap: 6px; width: 100%; margin: 0 0 4px; padding: 0; list-style: none; }
 .steps li {
   flex: 0 1 120px; padding: 4px 6px; border-radius: 8px; border: 2px solid transparent; white-space: nowrap;
@@ -111,9 +111,35 @@ header { display: flex; align-items: center; gap: 8px; }
 #videos :not([hidden]) ~ #self { inset: auto 8px 8px auto; width: 30%; min-width: 64px; height: auto; aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--panel); }
 
 .stage { position: relative; flex: 1; min-height: 110px; border-radius: 14px; overflow: hidden; background: var(--panel); }
-#graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .invite { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 12px; text-align: center; background: var(--panel); }
 .invite output { font-size: clamp(34px, 9vw, 60px); font-weight: 700; line-height: 1.1; letter-spacing: .14em; margin-right: -.14em; user-select: all; }
+
+#rhythm[aria-pressed=true] { background: var(--sharp-bg); border-color: var(--sharp); color: var(--sharp); font-weight: 600; }
+
+/* Tek başına çalışma */
+.solo .score { flex: 1; text-align: center; color: var(--good); font-weight: 600; }
+.solo .modes { flex: none; margin: 0; background: var(--panel); }
+.solo .verdict { min-height: 118px; }
+.solo .stage { border-radius: 14px 14px 0 0; margin-bottom: -10px; }
+.solo .key { font-size: clamp(11px, 1.5vw, 13px); }
+.solo #solo-again { flex: 1; }
+.solo:not([data-mode=rhythm]) #solo-level, .solo[data-mode=rhythm] .keys, .solo[data-mode=range] #solo-again { display: none; }
+.solo[data-mode=range] #solo-next { flex: 1; }
+.solo[data-mode=rhythm] .stage { border-radius: 14px; margin-bottom: 0; }
+
+/* Cihaz seçimi */
+dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; border: 0; color: var(--ink); }
+dialog:not([open]) { display: none; }
+dialog::backdrop { background: rgb(15 12 30 / .55); }
+dialog h2 { font-size: 21px; }
+select {
+  display: block; width: 100%; height: 48px; margin-top: 6px; padding: 0 12px; font: inherit; color: inherit;
+  border: 1px solid var(--key-line); border-radius: 8px; background: var(--bg);
+}
+.level { height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.level i { display: block; height: 100%; width: 0; background: var(--good); }
+#dev-video { width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; object-fit: cover; transform: scaleX(-1); background: var(--key-black); }
 
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #again { flex: 1; }
@@ -156,9 +182,10 @@ header { display: flex; align-items: center; gap: 8px; }
 @media (max-height: 480px) {
   .room { gap: 6px; }
   .verdict { min-height: 84px; padding: 6px 14px; gap: 2px; }
-  #word, #word.calm { font-size: 24px; }
+  .word, .word.calm { font-size: 24px; }
   .steps li { padding: 0 6px; font-size: 15px; }
   .stage { min-height: 60px; }
+  .solo .verdict { min-height: 54px; }
   .keys { height: 92px; }
   .bar button { min-height: 36px; }
 }
